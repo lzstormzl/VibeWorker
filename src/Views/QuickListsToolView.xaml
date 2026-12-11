@@ -1,0 +1,420 @@
+<UserControl x:Class="VibeWorkers.Views.QuickListsToolView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent"
+             AllowDrop="True"
+             Drop="ItemsArea_Drop"
+             DragOver="ItemsArea_DragOver">
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- UE5 Top Toolbar Header -->
+        <Border Grid.Row="0"
+                Background="#1A1A1A"
+                BorderBrush="#2E2E2E"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="14,10"
+                Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="3" Height="24" Background="#48D4DF" CornerRadius="1" Margin="0,0,10,0"/>
+                <StackPanel>
+                    <TextBlock Text="QUICK LISTS"
+                               FontSize="14"
+                               FontWeight="Bold"
+                               Foreground="#F2F2F2"/>
+                    <TextBlock Text="Organize project folders, Steam games, and installed apps into lists. Click to launch, drag to reorder, or drop files from Explorer."
+                               FontSize="11.5"
+                               Foreground="#8E8E8E"
+                               Margin="0,1,0,0"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Body: Lists Outliner Left, Content Browser Items Right -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="244"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Panel: Lists -->
+            <Border Grid.Column="0"
+                    Background="#1A1A1A"
+                    BorderBrush="#2E2E2E"
+                    BorderThickness="1"
+                    CornerRadius="4">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top"
+                            Background="#242424"
+                            BorderBrush="#2E2E2E"
+                            BorderThickness="0,0,0,1"
+                            Padding="12,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="MY LISTS"
+                                       FontSize="10.5"
+                                       FontWeight="Bold"
+                                       Foreground="#C4C4C4"
+                                       Margin="0,0,12,0"
+                                       VerticalAlignment="Center"/>
+                            <Button Grid.Column="1"
+                                    Content="+ New List"
+                                    Click="NewList_Click"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Padding="10,4"
+                                    FontSize="11.5"/>
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom"
+                            Background="#1F1F1F"
+                            BorderBrush="#2E2E2E"
+                            BorderThickness="0,1,0,0"
+                            Padding="8,7">
+                        <UniformGrid Columns="2">
+                            <Button Content="Rename"
+                                    Click="RenameList_Click"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="8,4"
+                                    FontSize="11"
+                                    Margin="0,0,4,0"/>
+                            <Button Content="Delete"
+                                    Click="DeleteList_Click"
+                                    Style="{StaticResource DangerButton}"
+                                    Padding="8,4"
+                                    FontSize="11"
+                                    Margin="4,0,0,0"/>
+                        </UniformGrid>
+                    </Border>
+
+                    <ListBox x:Name="ListsBox"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="6"
+                             SelectionChanged="ListsBox_SelectionChanged"
+                             ItemContainerStyle="{StaticResource DarkListBoxItem}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Background="Transparent"
+                                      AllowDrop="True"
+                                      PreviewMouseLeftButtonDown="ListRow_PreviewMouseLeftButtonDown"
+                                      PreviewMouseMove="ListRow_PreviewMouseMove"
+                                      DragOver="ListRow_DragOver"
+                                      DragLeave="ListRow_DragLeave"
+                                      Drop="ListRow_Drop">
+                                    <Border x:Name="ListDropIndicatorTop" Height="2" Background="#48D4DF" VerticalAlignment="Top" Margin="-4,-5,-4,0" Visibility="Collapsed"/>
+                                    <Border x:Name="ListDropIndicatorBottom" Height="2" Background="#48D4DF" VerticalAlignment="Bottom" Margin="-4,0,-4,-5" Visibility="Collapsed"/>
+                                    <StackPanel Margin="2,2">
+                                        <TextBlock Text="{Binding Name}"
+                                                   Foreground="#ECECEC"
+                                                   FontSize="13"
+                                                   FontWeight="Medium"/>
+                                        <TextBlock Foreground="#808080" FontSize="11" Margin="0,1,0,0">
+                                            <Run Text="{Binding Items.Count, Mode=OneWay}"/>
+                                            <Run Text=" item(s)"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Right Panel: Items in Selected List (UE5 Content Browser Style) -->
+            <Border Grid.Column="2"
+                    Background="#1A1A1A"
+                    BorderBrush="#2E2E2E"
+                    BorderThickness="1"
+                    CornerRadius="4">
+                <DockPanel>
+                    <!-- Panel Header Row 1: List Title + Open All -->
+                    <Border DockPanel.Dock="Top"
+                            Background="#242424"
+                            BorderBrush="#2E2E2E"
+                            BorderThickness="0,0,0,1"
+                            Padding="12,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock x:Name="SelectedListTitle"
+                                       Grid.Column="0"
+                                       Text="LIST"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F0F0F0"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,16,0"
+                                       VerticalAlignment="Center"/>
+
+                            <Button Grid.Column="1"
+                                    Content="▶ Open All"
+                                    Click="OpenAll_Click"
+                                    Style="{StaticResource SuccessButton}"
+                                    Padding="12,4"
+                                    FontWeight="SemiBold"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Panel Header Row 2: Add Actions (Manual + Steam Suggest + Installed Apps Suggest) -->
+                    <Border DockPanel.Dock="Top"
+                            Background="#1E1E1E"
+                            BorderBrush="#2B2B2B"
+                            BorderThickness="0,0,0,1"
+                            Padding="10,7">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="+ Folder"
+                                    Click="AddFolder_Click"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="10,4"
+                                    Margin="0,2,6,2"/>
+                            <Button Content="+ App / Game (Browse)"
+                                    Click="AddApp_Click"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="10,4"
+                                    Margin="0,2,6,2"
+                                    ToolTip="Manually browse for an .exe, shortcut, or file"/>
+
+                            <Border Width="1" Height="18" Background="#363636" Margin="6,2,12,2"/>
+
+                            <Button Content="🎮 Suggest Steam Games"
+                                    Click="SuggestSteamGames_Click"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Padding="11,4"
+                                    Margin="0,2,6,2"
+                                    ToolTip="Pick installed games detected in your Steam libraries"/>
+                            <Button Content="📦 Suggest Installed Apps"
+                                    Click="SuggestInstalledApps_Click"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Padding="11,4"
+                                    Margin="0,2,6,2"
+                                    ToolTip="Pick applications already installed on this PC"/>
+
+                            <Border Width="1" Height="18" Background="#363636" Margin="6,2,12,2"/>
+
+                            <Button Content="+ URL"
+                                    Click="AddCustom_Click"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="10,4"
+                                    Margin="0,2,0,2"
+                                    ToolTip="Add a website URL and choose which browser opens it"/>
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- Filter Search Strip -->
+                    <Border DockPanel.Dock="Top"
+                            Background="#161616"
+                            BorderBrush="#2A2A2A"
+                            BorderThickness="0,0,0,1"
+                            Padding="10,8">
+                        <Grid>
+                            <TextBox x:Name="SearchBox"
+                                     Style="{StaticResource DarkTextBox}"
+                                     TextChanged="SearchBox_TextChanged"
+                                     ToolTip="Filter items in this list"/>
+                            <TextBlock Text="Filter items in this list..."
+                                       Foreground="#5E5E5E"
+                                       FontSize="12"
+                                       Margin="11,0,0,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text.Length, ElementName=SearchBox}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+
+                    <!-- Bottom Drop Hint Strip -->
+                    <Border DockPanel.Dock="Bottom"
+                            Background="#141414"
+                            BorderBrush="#2A2A2A"
+                            BorderThickness="0,1,0,0"
+                            Padding="10,6">
+                        <TextBlock Text="Tip: Click any item to launch  •  Drag ⠿ (or any card) up/down to reorder  •  Drop folders/files from Explorer to add."
+                                   Foreground="#767676"
+                                   FontSize="11"/>
+                    </Border>
+
+                    <!-- Items Scroll List -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,8">
+                        <ItemsControl x:Name="ItemsListControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,6"
+                                          AllowDrop="True"
+                                          PreviewMouseLeftButtonDown="ItemCard_PreviewMouseLeftButtonDown"
+                                          PreviewMouseMove="ItemCard_PreviewMouseMove"
+                                          DragOver="ItemCard_DragOver"
+                                          DragLeave="ItemCard_DragLeave"
+                                          Drop="ItemCard_Drop">
+                                        <!-- Top / Bottom Cyan Drop Position Indicators -->
+                                        <Border x:Name="DropLineTop"
+                                                Height="2"
+                                                Background="#48D4DF"
+                                                CornerRadius="1"
+                                                VerticalAlignment="Top"
+                                                Margin="2,-4,2,0"
+                                                Visibility="Collapsed"
+                                                IsHitTestVisible="False"/>
+                                        <Border x:Name="DropLineBottom"
+                                                Height="2"
+                                                Background="#48D4DF"
+                                                CornerRadius="1"
+                                                VerticalAlignment="Bottom"
+                                                Margin="2,0,2,-4"
+                                                Visibility="Collapsed"
+                                                IsHitTestVisible="False"/>
+
+                                        <Border x:Name="CardBorder"
+                                                Background="#202020"
+                                                BorderBrush="#2F2F2F"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                Padding="8,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- Drag Handle Grip -->
+                                                <Border Grid.Column="0"
+                                                        Background="Transparent"
+                                                        Cursor="SizeNS"
+                                                        ToolTip="Drag to reorder"
+                                                        Padding="4,6,8,6"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="⠿"
+                                                               Foreground="#606060"
+                                                               FontSize="15"
+                                                               VerticalAlignment="Center"/>
+                                                </Border>
+
+                                                <!-- Main clickable launch area -->
+                                                <Button Grid.Column="1"
+                                                        Tag="{Binding}"
+                                                        Click="LaunchItem_Click"
+                                                        Cursor="Hand"
+                                                        Background="Transparent"
+                                                        BorderThickness="0"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Margin="0,0,12,0"
+                                                        Padding="2">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Bg" Background="Transparent" CornerRadius="3" Padding="4,2">
+                                                                <ContentPresenter/>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Bg" Property="Background" Value="#2A2A2A"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Image Grid.Column="0"
+                                                               Source="{Binding Icon}"
+                                                               Width="28"
+                                                               Height="28"
+                                                               Margin="0,0,12,0"
+                                                               VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding Name}"
+                                                                           Foreground="#F0F0F0"
+                                                                           FontSize="13.5"
+                                                                           FontWeight="SemiBold"
+                                                                           VerticalAlignment="Center"/>
+                                                                <Border Background="#2C2C2C"
+                                                                        BorderBrush="#424242"
+                                                                        BorderThickness="1"
+                                                                        CornerRadius="2"
+                                                                        Padding="5,1"
+                                                                        Margin="8,0,0,0"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding TypeBadge}"
+                                                                               Foreground="#D99B26"
+                                                                               FontSize="9.5"
+                                                                               FontWeight="Bold"/>
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Path}"
+                                                                       Foreground="#848484"
+                                                                       FontSize="11.5"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       Margin="0,2,0,0"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+
+                                                <!-- Right actions -->
+                                                <StackPanel x:Name="ActionButtonsPanel"
+                                                            Grid.Column="2"
+                                                            Orientation="Horizontal"
+                                                            VerticalAlignment="Center">
+                                                    <Button Content="📋"
+                                                            ToolTip="Copy folder path (for apps/games, copies their install folder)"
+                                                            Tag="{Binding}"
+                                                            Click="CopyFolderPath_Click"
+                                                            Style="{StaticResource SecondaryButton}"
+                                                            Padding="8,4"
+                                                            Margin="0,0,5,0"/>
+                                                    <Button Content="📂"
+                                                            ToolTip="Open containing folder"
+                                                            Tag="{Binding}"
+                                                            Click="RevealItem_Click"
+                                                            Style="{StaticResource SecondaryButton}"
+                                                            Padding="8,4"
+                                                            Margin="0,0,5,0"/>
+                                                    <Button Content="✎"
+                                                            ToolTip="Edit item"
+                                                            Tag="{Binding}"
+                                                            Click="EditItem_Click"
+                                                            Style="{StaticResource SecondaryButton}"
+                                                            Padding="8,4"
+                                                            Margin="0,0,5,0"/>
+                                                    <Button Content="✕"
+                                                            ToolTip="Remove from list"
+                                                            Tag="{Binding}"
+                                                            Click="DeleteItem_Click"
+                                                            Style="{StaticResource DangerButton}"
+                                                            Padding="8,4"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,232 @@
+<Window x:Class="VibeWorkers.Views.SuggestionPickerDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStartupLocation="CenterOwner"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="660"
+        Height="560"
+        MinWidth="520"
+        MinHeight="420"
+        Background="#151515"
+        Foreground="#E6E6E6">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0"
+                Background="#1A1A1A"
+                BorderBrush="#2E2E2E"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="12,10"
+                Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <Border Width="3" Height="22" Background="#48D4DF" CornerRadius="1" Margin="0,0,10,0"/>
+                    <StackPanel>
+                        <TextBlock x:Name="HeaderTitleText"
+                                   Text="SUGGESTIONS"
+                                   FontSize="13.5"
+                                   FontWeight="Bold"
+                                   Foreground="#F2F2F2"/>
+                        <TextBlock x:Name="HeaderSubtitleText"
+                                   Text="Select one or more items to add to your list."
+                                   FontSize="11.5"
+                                   Foreground="#8E8E8E"
+                                   Margin="0,1,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock x:Name="CountBadgeText"
+                           Grid.Column="1"
+                           Text="Scanning..."
+                           Foreground="#9A9A9A"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+        <!-- Search Box -->
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <TextBox x:Name="SearchBox"
+                     Style="{StaticResource DarkTextBox}"
+                     TextChanged="SearchBox_TextChanged"/>
+            <TextBlock Text="Search by name or path..."
+                       Foreground="#5E5E5E"
+                       FontSize="12"
+                       Margin="11,0,0,0"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text.Length, ElementName=SearchBox}" Value="0">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+
+        <!-- Suggestions List -->
+        <Border Grid.Row="2"
+                Background="#1A1A1A"
+                BorderBrush="#2E2E2E"
+                BorderThickness="1"
+                CornerRadius="4">
+            <Grid>
+                <ListBox x:Name="SuggestionsListBox"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="6"
+                         HorizontalContentAlignment="Stretch"
+                         VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.VirtualizationMode="Recycling"
+                         MouseDoubleClick="SuggestionsListBox_MouseDoubleClick">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0,0,0,4"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <ContentPresenter/>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border x:Name="RowBorder"
+                                    Background="#202020"
+                                    BorderBrush="#2F2F2F"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="10,7"
+                                    Cursor="Hand"
+                                    MouseLeftButtonDown="RowBorder_MouseLeftButtonDown">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <CheckBox Grid.Column="0"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              Checked="ItemCheck_Changed"
+                                              Unchecked="ItemCheck_Changed"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,8,0"/>
+
+                                    <Image Grid.Column="1"
+                                           Source="{Binding Icon}"
+                                           Width="26"
+                                           Height="26"
+                                           Margin="0,0,10,0"
+                                           VerticalAlignment="Center"/>
+
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding Name}"
+                                                   Foreground="#F0F0F0"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Subtitle}"
+                                                   Foreground="#848484"
+                                                   FontSize="11"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,1,0,0"/>
+                                    </StackPanel>
+
+                                    <Border Grid.Column="3"
+                                            Background="#1E3326"
+                                            BorderBrush="#2D9E5B"
+                                            BorderThickness="1"
+                                            CornerRadius="2"
+                                            Padding="6,2"
+                                            VerticalAlignment="Center">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding AlreadyInList}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="IN LIST"
+                                                   Foreground="#5ED38E"
+                                                   FontSize="9.5"
+                                                   FontWeight="Bold"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                    <Setter TargetName="RowBorder" Property="Background" Value="#132D31"/>
+                                    <Setter TargetName="RowBorder" Property="BorderBrush" Value="#48D4DF"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Empty / Loading overlay -->
+                <TextBlock x:Name="EmptyStateText"
+                           Text="Scanning..."
+                           Foreground="#888888"
+                           FontSize="13"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Visibility="Visible"/>
+            </Grid>
+        </Border>
+
+        <!-- Footer -->
+        <Grid Grid.Row="3" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0"
+                       Text="Tip: Check multiple items, or double-click any row to add it right away."
+                       Foreground="#7A7A7A"
+                       FontSize="11.5"
+                       VerticalAlignment="Center"
+                       Margin="0,0,16,0"/>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="Cancel"
+                        IsCancel="True"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="14,6"
+                        Margin="0,0,8,0"/>
+                <Button x:Name="AddSelectedBtn"
+                        Content="+ Add Selected (0)"
+                        Click="AddSelected_Click"
+                        Style="{StaticResource PrimaryButton}"
+                        Padding="16,6"
+                        FontWeight="SemiBold"
+                        IsEnabled="False"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

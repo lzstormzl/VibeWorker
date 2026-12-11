@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "V0fhJASy2JU=",
+  "success": true,
+  "projectFilePath": "D:\\_Tool\\VibeWorkers\\src\\VibeWorkers.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\PC\\.nuget\\packages\\microsoft.net.illink.tasks\\9.0.23\\microsoft.net.illink.tasks.9.0.23.nupkg.sha512"
+  ],
+  "logs": []
+}

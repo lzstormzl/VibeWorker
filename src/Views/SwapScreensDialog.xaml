@@ -1,0 +1,119 @@
+<Window x:Class="VibeWorkers.Views.SwapScreensDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Swap Screens in Layout"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        SizeToContent="Height"
+        Width="490"
+        Background="#151515"
+        Foreground="#E6E6E6">
+    <StackPanel Margin="18">
+        <!-- Header -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+            <Border Width="3" Height="22" Background="#48D4DF" CornerRadius="1" Margin="0,0,10,0"/>
+            <StackPanel>
+                <TextBlock x:Name="TitleHeaderText"
+                           Text="SWAP SCREENS"
+                           FontSize="13.5"
+                           FontWeight="Bold"
+                           Foreground="#F2F2F2"/>
+                <TextBlock Text="Swap or move all zones between two screens inside this layout."
+                           FontSize="11.5"
+                           Foreground="#8E8E8E"
+                           Margin="0,1,0,0"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Screen A <-> Screen B Picker -->
+        <Border Background="#1A1A1A"
+                BorderBrush="#2E2E2E"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="14,12"
+                Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="SCREEN A"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="#888888"
+                               Margin="0,0,0,5"/>
+                    <ComboBox x:Name="ScreenACombo" SelectionChanged="Combo_SelectionChanged"/>
+                </StackPanel>
+
+                <TextBlock Grid.Column="1"
+                           Text="⇄"
+                           FontSize="20"
+                           FontWeight="Bold"
+                           Foreground="#48D4DF"
+                           VerticalAlignment="Bottom"
+                           Margin="14,0,14,4"/>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="SCREEN B"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="#888888"
+                               Margin="0,0,0,5"/>
+                    <ComboBox x:Name="ScreenBCombo" SelectionChanged="Combo_SelectionChanged"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Options -->
+        <StackPanel Margin="2,0,2,16">
+            <CheckBox x:Name="ScaleProportionalCheck"
+                      Content="Scale zones proportionally if screen resolutions differ"
+                      IsChecked="True"
+                      Foreground="#CCCCCC"
+                      FontSize="12"
+                      Margin="0,0,0,8"/>
+            <CheckBox x:Name="MoveLinkedWindowsCheck"
+                      Content="Also move currently linked open windows to the swapped screens"
+                      IsChecked="True"
+                      Foreground="#CCCCCC"
+                      FontSize="12"/>
+        </StackPanel>
+
+        <!-- Footer Buttons -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="FlipOuterBtn"
+                    Grid.Column="0"
+                    Content="⇄ Flip Left ↔ Right"
+                    Click="FlipOuter_Click"
+                    Style="{StaticResource SecondaryButton}"
+                    Padding="10,6"
+                    FontSize="11.5"
+                    ToolTip="Quickly swap the leftmost screen and rightmost screen"/>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Button Content="Cancel"
+                        IsCancel="True"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="14,6"
+                        Margin="0,0,8,0"/>
+                <Button x:Name="SwapNowBtn"
+                        Content="⇄ Swap Screens"
+                        IsDefault="True"
+                        Click="SwapNow_Click"
+                        Style="{StaticResource PrimaryButton}"
+                        Padding="16,6"
+                        FontWeight="SemiBold"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</Window>
