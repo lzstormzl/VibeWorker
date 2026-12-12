@@ -71,11 +71,11 @@
                               SelectionChanged="TemplateCombo_SelectionChanged"
                               ToolTip="Apply a quick layout template to THIS screen only">
                         <ComboBoxItem Content="Template (This Screen)..." IsSelected="True"/>
-                        <ComboBoxItem Content="3-Zone Studio"/>
-                        <ComboBoxItem Content="2-Column Split"/>
-                        <ComboBoxItem Content="3-Column Split"/>
-                        <ComboBoxItem Content="2×2 Grid"/>
-                        <ComboBoxItem Content="Main + 2 Side"/>
+                        <ComboBoxItem Content="2 Top 1 Bot"/>
+                        <ComboBoxItem Content="Fullscreen Window"/>
+                        <ComboBoxItem Content="Folder"/>
+                        <ComboBoxItem Content="Vertical 2x2"/>
+                        <ComboBoxItem Content="Horizontal 2x2"/>
                     </ComboBox>
 
                     <CheckBox x:Name="SnapGridCheck"

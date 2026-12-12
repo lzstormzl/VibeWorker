@@ -48,9 +48,14 @@ public partial class ZoneOverlayWindow : Window
         {
             Win32Native.SetWindowPos(
                 hwnd,
-                new IntPtr(-1), // HWND_TOPMOST
+                Win32Native.HWND_TOPMOST,
                 b.X, b.Y, b.Width, b.Height,
-                Win32Native.SWP_NOACTIVATE);
+                Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
+            Win32Native.SetWindowPos(
+                hwnd,
+                Win32Native.HWND_TOP,
+                0, 0, 0, 0,
+                Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
         }
     }
 

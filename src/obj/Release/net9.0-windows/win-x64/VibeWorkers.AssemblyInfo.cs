@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("VibeWorkers")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.4.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.4.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.4.0+cd42acc2ecc7d2e06fd3c2c4d1aa8ce99cb0feb2")]
 [assembly: System.Reflection.AssemblyProductAttribute("VibeWorkers")]
 [assembly: System.Reflection.AssemblyTitleAttribute("VibeWorkers")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.4.0.0")]

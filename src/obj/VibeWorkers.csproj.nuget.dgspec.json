@@ -1,25 +1,32 @@
 {
   "format": 1,
   "restore": {
-    "D:\\_Tool\\VibeWorkers\\src\\VibeWorkers.csproj": {}
+    "d:\\_Tool\\VibeWorker\\src\\VibeWorkers.csproj": {}
   },
   "projects": {
-    "D:\\_Tool\\VibeWorkers\\src\\VibeWorkers.csproj": {
+    "d:\\_Tool\\VibeWorker\\src\\VibeWorkers.csproj": {
       "version": "1.4.0",
       "restore": {
-        "projectUniqueName": "D:\\_Tool\\VibeWorkers\\src\\VibeWorkers.csproj",
+        "projectUniqueName": "d:\\_Tool\\VibeWorker\\src\\VibeWorkers.csproj",
         "projectName": "VibeWorkers",
-        "projectPath": "D:\\_Tool\\VibeWorkers\\src\\VibeWorkers.csproj",
-        "packagesPath": "C:\\Users\\PC\\.nuget\\packages\\",
-        "outputPath": "D:\\_Tool\\VibeWorkers\\src\\obj\\",
+        "projectPath": "d:\\_Tool\\VibeWorker\\src\\VibeWorkers.csproj",
+        "packagesPath": "C:\\Users\\Admin\\.nuget\\packages\\",
+        "outputPath": "d:\\_Tool\\VibeWorker\\src\\obj\\",
         "projectStyle": "PackageReference",
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
         "configFilePaths": [
-          "C:\\Users\\PC\\AppData\\Roaming\\NuGet\\NuGet.Config"
+          "C:\\Users\\Admin\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
         ],
         "originalTargetFrameworks": [
           "net9.0-windows"
         ],
         "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "C:\\Program Files\\dotnet\\library-packs": {},
           "https://api.nuget.org/v3/index.json": {}
         },
         "frameworks": {
@@ -47,7 +54,7 @@
             "Microsoft.NET.ILLink.Tasks": {
               "suppressParent": "All",
               "target": "Package",
-              "version": "[9.0.23, )",
+              "version": "[9.0.19, )",
               "autoReferenced": true
             }
           },
@@ -70,7 +77,7 @@
               "privateAssets": "none"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Users\\PC\\AppData\\Local\\Microsoft\\dotnet\\sdk\\9.0.321/PortableRuntimeIdentifierGraph.json"
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.317/PortableRuntimeIdentifierGraph.json"
         }
       },
       "runtimes": {

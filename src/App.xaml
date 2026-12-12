@@ -59,6 +59,42 @@
             </Setter>
         </Style>
 
+        <!-- Outline Primary Button (Dark slate fill + crisp Brand Cyan outline, non-active look) -->
+        <Style x:Key="OutlinePrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="#181F21"/>
+            <Setter Property="Foreground" Value="#7CEAF2"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderBrush" Value="{StaticResource UeBlue}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#16353B"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource UeBlueHover}"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#10282C"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource UeBluePressed}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Secondary Button (UE5 Slate Flat Control) -->
         <Style x:Key="SecondaryButton" TargetType="Button">
             <Setter Property="Background" Value="{StaticResource UeControl}"/>
@@ -114,6 +150,42 @@
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Outline Success Button (Dark slate fill + crisp Green outline, non-active look) -->
+        <Style x:Key="OutlineSuccessButton" TargetType="Button">
+            <Setter Property="Background" Value="#16211A"/>
+            <Setter Property="Foreground" Value="#6EE09C"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderBrush" Value="{StaticResource UeGreen}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1C3626"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource UeGreenHover}"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#13261B"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource UeGreen}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -392,6 +464,108 @@
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource UeBlue}"/>
                                 <Setter Property="Foreground" Value="#0D1618"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- UE5 Dark Slider with Brand Cyan circular dot thumb -->
+        <Style TargetType="Slider">
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Background="Transparent">
+                            <!-- Recessed full track rail -->
+                            <Border x:Name="TrackRail"
+                                    Height="4"
+                                    CornerRadius="2"
+                                    Background="#262626"
+                                    BorderBrush="#383838"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center"/>
+
+                            <Track x:Name="PART_Track" VerticalAlignment="Center">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Grid Height="16" Background="Transparent">
+                                                    <Border x:Name="FillBar"
+                                                            Height="4"
+                                                            CornerRadius="2,0,0,2"
+                                                            Background="{StaticResource UeBlue}"
+                                                            VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="FillBar" Property="Background" Value="#48595C"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="16" Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+
+                                <Track.Thumb>
+                                    <Thumb Width="14" Height="14" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Grid Background="Transparent">
+                                                    <Ellipse x:Name="ThumbDot"
+                                                             Width="12"
+                                                             Height="12"
+                                                             Fill="{StaticResource UeBlue}"
+                                                             Stroke="#A2F3F9"
+                                                             StrokeThickness="1.2"
+                                                             HorizontalAlignment="Center"
+                                                             VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbDot" Property="Width" Value="13"/>
+                                                        <Setter TargetName="ThumbDot" Property="Height" Value="13"/>
+                                                        <Setter TargetName="ThumbDot" Property="Fill" Value="{StaticResource UeBlueHover}"/>
+                                                        <Setter TargetName="ThumbDot" Property="Stroke" Value="#FFFFFF"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbDot" Property="Width" Value="13"/>
+                                                        <Setter TargetName="ThumbDot" Property="Height" Value="13"/>
+                                                        <Setter TargetName="ThumbDot" Property="Fill" Value="#FFFFFF"/>
+                                                        <Setter TargetName="ThumbDot" Property="Stroke" Value="{StaticResource UeBlue}"/>
+                                                        <Setter TargetName="ThumbDot" Property="StrokeThickness" Value="2"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="ThumbDot" Property="Fill" Value="#555555"/>
+                                                        <Setter TargetName="ThumbDot" Property="Stroke" Value="#3D3D3D"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="TrackRail" Property="Background" Value="#1E1E1E"/>
+                                <Setter TargetName="TrackRail" Property="BorderBrush" Value="#2C2C2C"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

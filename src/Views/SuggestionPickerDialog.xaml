@@ -13,6 +13,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -80,8 +81,46 @@
             </TextBlock>
         </Grid>
 
+        <!-- Steam Account Selector Bar (Visible in SteamGames mode) -->
+        <Border x:Name="SteamAccountBar"
+                Grid.Row="2"
+                Background="#1A1A1A"
+                BorderBrush="#2E2E2E"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="10,7"
+                Margin="0,0,0,10"
+                Visibility="Collapsed">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Launch with Steam Account:"
+                           Foreground="#B8B8B8"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0"/>
+                <ComboBox x:Name="SteamAccountCombo"
+                          Grid.Column="1"
+                          VerticalAlignment="Center"
+                          SelectionChanged="SteamAccountCombo_SelectionChanged"
+                          ToolTip="Choose which remembered Steam account will launch the selected game(s)"/>
+                <Button Grid.Column="2"
+                        Content="↻"
+                        Click="RefreshSteamAccounts_Click"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="9,4"
+                        Margin="8,0,0,0"
+                        ToolTip="Refresh remembered Steam accounts"/>
+            </Grid>
+        </Border>
+
         <!-- Suggestions List -->
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Background="#1A1A1A"
                 BorderBrush="#2E2E2E"
                 BorderThickness="1"
@@ -200,7 +239,7 @@
         </Border>
 
         <!-- Footer -->
-        <Grid Grid.Row="3" Margin="0,12,0,0">
+        <Grid Grid.Row="4" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>

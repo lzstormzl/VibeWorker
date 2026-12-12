@@ -5,6 +5,93 @@
              AllowDrop="True"
              Drop="ItemsArea_Drop"
              DragOver="ItemsArea_DragOver">
+    <UserControl.Resources>
+        <Style x:Key="DarkQuickContextMenu" TargetType="ContextMenu">
+            <Setter Property="Background" Value="#1B1B1B"/>
+            <Setter Property="BorderBrush" Value="#3E3E3E"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#E6E6E6"/>
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="3">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkQuickSeparator" TargetType="Separator">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Margin" Value="6,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="#2E2E2E"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkQuickMenuItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#E4E4E4"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*" MinWidth="170"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CheckGlyph"
+                                           Grid.Column="0"
+                                           Text="✓"
+                                           Foreground="#48D4DF"
+                                           FontSize="11"
+                                           FontWeight="Bold"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed"/>
+                                <ContentPresenter Grid.Column="1"
+                                                  ContentSource="Header"
+                                                  RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center"
+                                                  Margin="2,0,8,0"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#132D31"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#48D4DF"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#6E6E6E"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
     <Grid Margin="16,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -69,7 +156,7 @@
                             <Button Grid.Column="1"
                                     Content="+ New List"
                                     Click="NewList_Click"
-                                    Style="{StaticResource PrimaryButton}"
+                                    Style="{StaticResource OutlinePrimaryButton}"
                                     Padding="10,4"
                                     FontSize="11.5"/>
                         </Grid>
@@ -191,13 +278,13 @@
 
                             <Button Content="🎮 Suggest Steam Games"
                                     Click="SuggestSteamGames_Click"
-                                    Style="{StaticResource PrimaryButton}"
+                                    Style="{StaticResource OutlinePrimaryButton}"
                                     Padding="11,4"
                                     Margin="0,2,6,2"
                                     ToolTip="Pick installed games detected in your Steam libraries"/>
                             <Button Content="📦 Suggest Installed Apps"
                                     Click="SuggestInstalledApps_Click"
-                                    Style="{StaticResource PrimaryButton}"
+                                    Style="{StaticResource OutlinePrimaryButton}"
                                     Padding="11,4"
                                     Margin="0,2,6,2"
                                     ToolTip="Pick applications already installed on this PC"/>
@@ -338,12 +425,99 @@
                                                             <ColumnDefinition Width="Auto"/>
                                                             <ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
+                                                        <!-- Standard App / Folder / File Icon (hidden for URL items) -->
                                                         <Image Grid.Column="0"
                                                                Source="{Binding Icon}"
                                                                Width="28"
                                                                Height="28"
                                                                Margin="0,0,12,0"
-                                                               VerticalAlignment="Center"/>
+                                                               VerticalAlignment="Center">
+                                                            <Image.Style>
+                                                                <Style TargetType="Image">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsUrl}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Image.Style>
+                                                        </Image>
+
+                                                        <!-- Distinct Web / URL Globe Tile + Large Clear Browser Badge (2.5x) -->
+                                                        <Grid Grid.Column="0"
+                                                              Margin="0,0,12,0"
+                                                              VerticalAlignment="Center">
+                                                            <Grid.Style>
+                                                                <Style TargetType="Grid">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Setter Property="Width" Value="28"/>
+                                                                    <Setter Property="Height" Value="28"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsUrl}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding HasBrowserIcon}" Value="True">
+                                                                            <Setter Property="Width" Value="47"/>
+                                                                            <Setter Property="Height" Value="30"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Grid.Style>
+
+                                                            <Border Background="#2A2A2A"
+                                                                    BorderBrush="#3F3F3F"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="3"
+                                                                    Width="28"
+                                                                    Height="28"
+                                                                    HorizontalAlignment="Left"
+                                                                    VerticalAlignment="Center">
+                                                                <!-- Crisp Vector Web Globe (Thin White on UE5 Slate) -->
+                                                                <Canvas Width="16" Height="16"
+                                                                        HorizontalAlignment="Center"
+                                                                        VerticalAlignment="Center">
+                                                                    <Ellipse Width="14" Height="14"
+                                                                             Canvas.Left="1" Canvas.Top="1"
+                                                                             Stroke="#DCDCDC"
+                                                                             StrokeThickness="1.05"/>
+                                                                    <Ellipse Width="7" Height="14"
+                                                                             Canvas.Left="4.5" Canvas.Top="1"
+                                                                             Stroke="#DCDCDC"
+                                                                             StrokeThickness="0.9"/>
+                                                                    <Path Data="M 1.5,8 L 14.5,8"
+                                                                          Stroke="#DCDCDC"
+                                                                          StrokeThickness="0.9"/>
+                                                                    <Path Data="M 2.8,4.6 Q 8,6.2 13.2,4.6"
+                                                                          Stroke="#DCDCDC"
+                                                                          StrokeThickness="0.8"/>
+                                                                    <Path Data="M 2.8,11.4 Q 8,9.8 13.2,11.4"
+                                                                          Stroke="#DCDCDC"
+                                                                          StrokeThickness="0.8"/>
+                                                                </Canvas>
+                                                            </Border>
+
+                                                            <!-- Clean Browser Logo (22px, 90% scale, no outline) -->
+                                                            <Image Source="{Binding BrowserIcon}"
+                                                                   Width="22"
+                                                                   Height="22"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   HorizontalAlignment="Right"
+                                                                   VerticalAlignment="Bottom"
+                                                                   ToolTip="{Binding BrowserName}">
+                                                                <Image.Style>
+                                                                    <Style TargetType="Image">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding HasBrowserIcon}" Value="True">
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Image.Style>
+                                                            </Image>
+                                                        </Grid>
+
                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                             <StackPanel Orientation="Horizontal">
                                                                 <TextBlock Text="{Binding Name}"
@@ -351,17 +525,62 @@
                                                                            FontSize="13.5"
                                                                            FontWeight="SemiBold"
                                                                            VerticalAlignment="Center"/>
-                                                                <Border Background="#2C2C2C"
-                                                                        BorderBrush="#424242"
-                                                                        BorderThickness="1"
+                                                                <Border BorderThickness="1"
                                                                         CornerRadius="2"
                                                                         Padding="5,1"
                                                                         Margin="8,0,0,0"
                                                                         VerticalAlignment="Center">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="#2C2C2C"/>
+                                                                            <Setter Property="BorderBrush" Value="#424242"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsUrl}" Value="True">
+                                                                                    <Setter Property="Background" Value="#122D31"/>
+                                                                                    <Setter Property="BorderBrush" Value="#2F7E86"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
                                                                     <TextBlock Text="{Binding TypeBadge}"
-                                                                               Foreground="#D99B26"
                                                                                FontSize="9.5"
-                                                                               FontWeight="Bold"/>
+                                                                               FontWeight="Bold">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="#D99B26"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsUrl}" Value="True">
+                                                                                        <Setter Property="Foreground" Value="#7CEAF2"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </Border>
+                                                                <Border Background="#122D31"
+                                                                        BorderBrush="#48D4DF"
+                                                                        BorderThickness="1"
+                                                                        CornerRadius="2"
+                                                                        Padding="5,1"
+                                                                        Margin="6,0,0,0"
+                                                                        VerticalAlignment="Center"
+                                                                        ToolTip="{Binding SteamAccountDisplay}">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding HasSteamAccount}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock Foreground="#7CEAF2"
+                                                                               FontSize="9.5"
+                                                                               FontWeight="Bold">
+                                                                        <Run Text="👤 "/>
+                                                                        <Run Text="{Binding SteamAccountShortName, Mode=OneWay}"/>
+                                                                    </TextBlock>
                                                                 </Border>
                                                             </StackPanel>
                                                             <TextBlock Text="{Binding Path}"
@@ -378,6 +597,29 @@
                                                             Grid.Column="2"
                                                             Orientation="Horizontal"
                                                             VerticalAlignment="Center">
+                                                    <Button Tag="{Binding}"
+                                                            Click="PickSteamAccount_Click"
+                                                            Padding="8,4"
+                                                            FontSize="11"
+                                                            Margin="0,0,5,0"
+                                                            ToolTip="Pick which remembered Steam account launches this game">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Setter Property="Content" Value="👤 Account"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSteamGame}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding HasSteamAccount}" Value="True">
+                                                                        <Setter Property="Background" Value="#122D31"/>
+                                                                        <Setter Property="BorderBrush" Value="#48D4DF"/>
+                                                                        <Setter Property="Foreground" Value="#7CEAF2"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                     <Button Content="📋"
                                                             ToolTip="Copy folder path (for apps/games, copies their install folder)"
                                                             Tag="{Binding}"

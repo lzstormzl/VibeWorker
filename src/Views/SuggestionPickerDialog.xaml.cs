@@ -15,32 +15,86 @@ public enum SuggestionMode
 public partial class SuggestionPickerDialog : Window
 {
     private readonly SuggestionMode _mode;
-    private readonly HashSet<string> _existingPaths;
+    private readonly HashSet<string> _existingKeys;
     private List<SuggestedEntry> _allEntries = new();
 
     public List<SuggestedEntry> SelectedEntries { get; private set; } = new();
+    public SteamAccountOption? SelectedSteamAccount =>
+        _mode == SuggestionMode.SteamGames ? SteamAccountCombo.SelectedItem as SteamAccountOption : null;
 
     public SuggestionPickerDialog(SuggestionMode mode, IEnumerable<string> existingPathsInList)
+        : this(mode, existingPathsInList.Select(p => (p, string.Empty)), allowSteamAccountSelection: false)
+    {
+    }
+
+    public SuggestionPickerDialog(
+        SuggestionMode mode,
+        IEnumerable<(string Path, string SteamAccountName)> existingItemsInList,
+        bool allowSteamAccountSelection = true)
     {
         InitializeComponent();
         _mode = mode;
-        _existingPaths = new HashSet<string>(existingPathsInList, StringComparer.OrdinalIgnoreCase);
+        _existingKeys = new HashSet<string>(
+            existingItemsInList.Select(x => MakeDuplicateKey(x.Path, x.SteamAccountName)),
+            StringComparer.OrdinalIgnoreCase);
 
         if (_mode == SuggestionMode.SteamGames)
         {
             Title = "Suggest Steam Games";
             HeaderTitleText.Text = "STEAM GAMES LIBRARY";
-            HeaderSubtitleText.Text = "Installed games detected across all Steam libraries on your PC (launches via Steam).";
+            HeaderSubtitleText.Text = allowSteamAccountSelection
+                ? "Pick installed Steam games and choose which remembered Steam account launches them."
+                : "Installed games detected across all Steam libraries on your PC.";
+            SteamAccountBar.Visibility = allowSteamAccountSelection ? Visibility.Visible : Visibility.Collapsed;
+            if (allowSteamAccountSelection)
+                LoadSteamAccounts();
         }
         else
         {
             Title = "Suggest Installed Apps";
             HeaderTitleText.Text = "INSTALLED APPLICATIONS";
             HeaderSubtitleText.Text = "Software & shortcuts detected on your PC (Start Menu, Desktop, Installed Programs).";
+            SteamAccountBar.Visibility = Visibility.Collapsed;
         }
 
         SourceInitialized += (_, _) => Win32Native.ApplyUnrealDarkTitleBar(new WindowInteropHelper(this).Handle);
         Loaded += OnLoaded;
+    }
+
+    private static string MakeDuplicateKey(string path, string? accountName) =>
+        $"{path?.Trim() ?? string.Empty}|{(accountName ?? string.Empty).Trim()}";
+
+    private void LoadSteamAccounts()
+    {
+        string? prevAcc = (SteamAccountCombo.SelectedItem as SteamAccountOption)?.AccountName;
+        var accounts = SteamAccountService.DiscoverRememberedAccounts(includeDefaultOption: true);
+        SteamAccountCombo.ItemsSource = accounts;
+        var match = !string.IsNullOrWhiteSpace(prevAcc)
+            ? accounts.FirstOrDefault(a => string.Equals(a.AccountName, prevAcc, StringComparison.OrdinalIgnoreCase))
+            : accounts[0];
+        SteamAccountCombo.SelectedItem = match ?? accounts[0];
+    }
+
+    private void RefreshAlreadyInListFlags()
+    {
+        string acc = SelectedSteamAccount?.AccountName ?? string.Empty;
+        foreach (var entry in _allEntries)
+        {
+            entry.AlreadyInList = _existingKeys.Contains(MakeDuplicateKey(entry.LaunchPath, acc));
+        }
+        SuggestionsListBox.Items.Refresh();
+    }
+
+    private void SteamAccountCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        RefreshAlreadyInListFlags();
+    }
+
+    private void RefreshSteamAccounts_Click(object sender, RoutedEventArgs e)
+    {
+        LoadSteamAccounts();
+        RefreshAlreadyInListFlags();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -52,12 +106,8 @@ public partial class SuggestionPickerDialog : Window
                 ? DiscoveryService.DiscoverSteamGames()
                 : DiscoveryService.DiscoverInstalledApps());
 
-        foreach (var entry in discovered)
-        {
-            entry.AlreadyInList = _existingPaths.Contains(entry.LaunchPath);
-        }
-
         _allEntries = discovered;
+        RefreshAlreadyInListFlags();
         ApplyFilter();
 
         // Extract icons off the UI thread (BitmapSource is Frozen so safe cross-thread)

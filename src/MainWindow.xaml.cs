@@ -21,7 +21,10 @@ public partial class MainWindow : Window
     private readonly AppData _appData;
     private readonly WindowSnapService _snapService;
     private readonly MultiMonitorOverlayManager _overlayManager;
+    private readonly WorkzoneOverlayButtonManager _overlayButtonManager;
+    private readonly AppOverlayButtonWindow _appOverlayButton;
     private readonly Forms.NotifyIcon _trayIcon;
+    private bool _isInitializingAppOverlay = true;
     private bool _isExiting;
 
     private WpfPoint _moduleDragStart;
@@ -47,7 +50,10 @@ public partial class MainWindow : Window
                 Hide();
                 _trayIcon?.ShowBalloonTip(2000, "VibeWorkers Lock Apps", "Minimized to System Tray — lock session remains active.", Forms.ToolTipIcon.Info);
             }
+            SyncAppOverlayState();
         };
+
+        IsVisibleChanged += (_, _) => SyncAppOverlayState();
 
         PreviewKeyDown += (_, ke) =>
         {
@@ -63,10 +69,53 @@ public partial class MainWindow : Window
         _appData = _dataService.Load();
 
         _overlayManager = new MultiMonitorOverlayManager();
+        _overlayButtonManager = new WorkzoneOverlayButtonManager();
+        _appOverlayButton = new AppOverlayButtonWindow();
+        _appOverlayButton.ToggleMinimizeRequested += ToggleMainWindowMinimizeFromOverlay;
+        _appOverlayButton.PositionChanged += (monDev, pos) =>
+        {
+            _appData.AppOverlayButton.MonitorDeviceName = monDev;
+            _appData.AppOverlayButton.Position = pos;
+            WorkspaceView?.RefreshOverlayButtons();
+            SaveData();
+        };
+        _appOverlayButton.OpacityPresetSelected += SetAppOverlayOpacity;
+        _appOverlayButton.ResetPositionRequested += ResetAppOverlayPosition;
+        _appOverlayButton.HideRequested += () => SetAppOverlayEnabled(false);
+
+        _overlayButtonManager.EditorPausedChanged += paused => _appOverlayButton.SetEditorPaused(paused);
+
         _snapService = new WindowSnapService();
+        _snapService.IsInternalOverlayHwnd = h =>
+            _overlayButtonManager.IsOverlayButtonHwnd(h) ||
+            (_appOverlayButton.WindowHandle != IntPtr.Zero && h == _appOverlayButton.WindowHandle);
         _snapService.OverlayStateChanged += (visible, hovered) =>
         {
             Dispatcher.Invoke(() => _overlayManager.SetOverlayState(visible, hovered));
+        };
+        _snapService.ZOrderEnforced += () =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlayButtonManager.EnsureAllTopMost();
+                _appOverlayButton.EnsureTopMost();
+            });
+        };
+        _snapService.OverlayTopMostCheckRequested += () =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlayButtonManager.MaintainTopMost();
+                _appOverlayButton.MaintainTopMost();
+            });
+        };
+        _snapService.LinkedWindowsChanged += () =>
+        {
+            Dispatcher.Invoke(() => WorkspaceView.RefreshOverlayButtons());
+        };
+        _snapService.RaiseStateChanged += () =>
+        {
+            Dispatcher.Invoke(() => WorkspaceView.RefreshOverlayButtons());
         };
         _snapService.StatusMessage += msg =>
         {
@@ -74,9 +123,10 @@ public partial class MainWindow : Window
         };
 
         MinimizeToTrayCheck.IsChecked = _appData.WorkspaceSettings.MinimizeToTray;
+        InitializeAppOverlayControls();
         ApplySavedModuleOrder();
 
-        WorkspaceView.Initialize(_appData, _snapService, _overlayManager, SaveData);
+        WorkspaceView.Initialize(_appData, _snapService, _overlayManager, _overlayButtonManager, SaveData, RestoreFromTray, OnWorkspaceStateChanged);
         QuickListsView.Initialize(_appData, SaveData, SetStatus);
         LocknAppView.Initialize(
             _appData,
@@ -91,6 +141,10 @@ public partial class MainWindow : Window
 
         Loaded += (_, _) =>
         {
+            WorkspaceView.OverlayButtonsReady = true;
+            WorkspaceView.RefreshOverlayButtons();
+            RefreshAppOverlayButton();
+
             if (LocknAppView.TryResumeSavedSession(App.LaunchedAsLockRevived))
             {
                 NavLocknAppBtn.IsChecked = true;
@@ -118,6 +172,14 @@ public partial class MainWindow : Window
     {
         RestoreFromTray();
         NavLocknAppBtn.IsChecked = true;
+    }
+
+    private void OnWorkspaceStateChanged(bool isActive)
+    {
+        if (NavWorkspaceOffBadge != null)
+        {
+            NavWorkspaceOffBadge.Visibility = isActive ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     private void OnLockStateChanged(bool isLocked, string listName)
@@ -162,7 +224,12 @@ public partial class MainWindow : Window
             menu.Items.Add(lockStatusItem);
         }
 
-        var raiseGroupItem = new Forms.ToolStripMenuItem("▲ Bring Workspace Windows to Front");
+        bool wsActive = _appData.WorkspaceSettings.WorkspaceEnabled;
+
+        var raiseGroupItem = new Forms.ToolStripMenuItem("▲ Bring Workspace Windows to Front")
+        {
+            Enabled = wsActive
+        };
         raiseGroupItem.Click += (_, _) => Dispatcher.Invoke(() => _snapService.BringAllZonedWindowsToFront());
         menu.Items.Add(raiseGroupItem);
 
@@ -170,24 +237,47 @@ public partial class MainWindow : Window
                             string.Equals(_appData.WorkspaceSettings.PinnedPresetId, _appData.WorkspaceSettings.ActivePresetId, StringComparison.OrdinalIgnoreCase);
         var pinLayoutItem = new Forms.ToolStripMenuItem("📌 Pin Active Layout on Top")
         {
-            Checked = activePinned
+            Checked = activePinned,
+            Enabled = wsActive
         };
         pinLayoutItem.Click += (_, _) => Dispatcher.Invoke(() => WorkspaceView.TogglePinActiveLayout());
         menu.Items.Add(pinLayoutItem);
 
         menu.Items.Add(new Forms.ToolStripSeparator());
 
+        var workspaceMasterToggle = new Forms.ToolStripMenuItem("Workspace Zones Active (Master)")
+        {
+            Checked = wsActive,
+            CheckOnClick = true
+        };
+        workspaceMasterToggle.Click += (_, _) => Dispatcher.Invoke(() => WorkspaceView.SetWorkspaceEnabled(workspaceMasterToggle.Checked));
+        menu.Items.Add(workspaceMasterToggle);
+
         var snapToggle = new Forms.ToolStripMenuItem("Window Snapping Active")
         {
             Checked = _appData.WorkspaceSettings.SnapEnabled,
+            CheckOnClick = true,
+            Enabled = wsActive
+        };
+        snapToggle.Click += (_, _) => Dispatcher.Invoke(() => WorkspaceView.SetSnapEnabled(snapToggle.Checked));
+        menu.Items.Add(snapToggle);
+
+        var overlayBtnToggle = new Forms.ToolStripMenuItem("Screen Overlay Buttons")
+        {
+            Checked = _appData.WorkspaceSettings.ScreenOverlayButtonEnabled,
+            CheckOnClick = true,
+            Enabled = wsActive
+        };
+        overlayBtnToggle.Click += (_, _) => Dispatcher.Invoke(() => WorkspaceView.SetOverlayButtonEnabled(overlayBtnToggle.Checked));
+        menu.Items.Add(overlayBtnToggle);
+
+        var appOverlayToggle = new Forms.ToolStripMenuItem("App Floating Toggle Button")
+        {
+            Checked = _appData.AppOverlayButton.Enabled,
             CheckOnClick = true
         };
-        snapToggle.Click += (_, _) => Dispatcher.Invoke(() =>
-        {
-            _appData.WorkspaceSettings.SnapEnabled = snapToggle.Checked;
-            WorkspaceView.Initialize(_appData, _snapService, _overlayManager, SaveData);
-        });
-        menu.Items.Add(snapToggle);
+        appOverlayToggle.Click += (_, _) => Dispatcher.Invoke(() => SetAppOverlayEnabled(appOverlayToggle.Checked));
+        menu.Items.Add(appOverlayToggle);
 
         var presetMenu = new Forms.ToolStripMenuItem("Switch Layout Preset");
         foreach (var preset in _appData.ZonePresets)
@@ -237,9 +327,180 @@ public partial class MainWindow : Window
     private void RestoreFromTray()
     {
         Show();
-        WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
         Activate();
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            Win32Native.AllowSetForegroundWindow(-1);
+            const uint flags = Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_SHOWWINDOW | Win32Native.SWP_NOOWNERZORDER;
+            Win32Native.SetWindowPos(hwnd, Win32Native.HWND_TOPMOST, 0, 0, 0, 0, flags);
+            Win32Native.SetWindowPos(hwnd, Win32Native.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            Win32Native.SetForegroundWindow(hwnd);
+        }
+
+        _overlayButtonManager?.EnsureAllTopMost();
+        _appOverlayButton?.EnsureTopMost();
+        SyncAppOverlayState();
     }
+
+    private bool IsMainWindowVisibleAndNormal => IsVisible && WindowState != WindowState.Minimized;
+
+    private void InitializeAppOverlayControls()
+    {
+        _isInitializingAppOverlay = true;
+        bool on = _appData.AppOverlayButton.Enabled;
+        double op = Math.Clamp(_appData.AppOverlayButton.Opacity, 0.10, 1.0);
+        AppOverlayEnableCheck.IsChecked = on;
+        AppOverlayOpacitySlider.Value = op;
+        AppOverlayOpacityText.Text = $"{(int)Math.Round(op * 100)}%";
+        AppOverlayOpacitySlider.IsEnabled = on;
+        ResetAppOverlayPosBtn.IsEnabled = on;
+        _isInitializingAppOverlay = false;
+    }
+
+    private void RefreshAppOverlayButton()
+    {
+        if (_appOverlayButton == null || _appData == null) return;
+        var monitors = MonitorService.GetMonitors();
+        string? defaultMon = OverlayButtonLayoutDefaults.ResolveDefaultAppOverlayMonitorDeviceName(_appData, monitors);
+        _appOverlayButton.UpdateState(
+            _appData.AppOverlayButton.Enabled,
+            _appData.AppOverlayButton.Opacity,
+            IsMainWindowVisibleAndNormal,
+            _appData.AppOverlayButton.MonitorDeviceName,
+            _appData.AppOverlayButton.Position,
+            defaultMon);
+    }
+
+    private void SyncAppOverlayState()
+    {
+        _appOverlayButton?.SetMainWindowOpenState(IsMainWindowVisibleAndNormal);
+    }
+
+    private void ToggleMainWindowMinimizeFromOverlay()
+    {
+        if (!IsMainWindowVisibleAndNormal)
+        {
+            RestoreFromTray();
+            SetStatus("Restored VibeWorkers");
+            return;
+        }
+
+        var mainHwnd = new WindowInteropHelper(this).Handle;
+        if (mainHwnd != IntPtr.Zero && IsMainWindowCoveredByAnotherApp(mainHwnd))
+        {
+            RestoreFromTray();
+            SetStatus("Brought VibeWorkers to front");
+            return;
+        }
+
+        if (LocknAppView.IsLockActive || _appData.WorkspaceSettings.MinimizeToTray)
+        {
+            Hide();
+        }
+        else
+        {
+            WindowState = WindowState.Minimized;
+        }
+        SyncAppOverlayState();
+        SetStatus("Minimized VibeWorkers");
+    }
+
+    private static bool IsMainWindowCoveredByAnotherApp(IntPtr mainHwnd)
+    {
+        if (!Win32Native.GetWindowRect(mainHwnd, out var mainRect) || mainRect.Width <= 0 || mainRect.Height <= 0)
+            return false;
+
+        uint ownPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        double mainArea = Math.Max(1.0, (double)mainRect.Width * mainRect.Height);
+
+        IntPtr cur = Win32Native.GetWindow(mainHwnd, Win32Native.GW_HWNDPREV);
+        int steps = 0;
+        while (cur != IntPtr.Zero && steps++ < 96)
+        {
+            IntPtr prev = Win32Native.GetWindow(cur, Win32Native.GW_HWNDPREV);
+            if (Win32Native.IsWindowVisible(cur) && !Win32Native.IsIconic(cur) && !Win32Native.IsWindowCloaked(cur))
+            {
+                Win32Native.GetWindowThreadProcessId(cur, out uint pid);
+                if (pid != ownPid)
+                {
+                    int ex = Win32Native.GetWindowLong(cur, Win32Native.GWL_EXSTYLE);
+                    if ((ex & (Win32Native.WS_EX_TOOLWINDOW | Win32Native.WS_EX_TRANSPARENT)) == 0 &&
+                        Win32Native.GetWindowRect(cur, out var r) && r.Width >= 120 && r.Height >= 80)
+                    {
+                        int iw = Math.Min(r.Right, mainRect.Right) - Math.Max(r.Left, mainRect.Left);
+                        int ih = Math.Min(r.Bottom, mainRect.Bottom) - Math.Max(r.Top, mainRect.Top);
+                        if (iw > 0 && ih > 0 && ((double)iw * ih) / mainArea >= 0.25)
+                            return true;
+                    }
+                }
+            }
+            cur = prev;
+        }
+
+        return false;
+    }
+
+    private void SetAppOverlayEnabled(bool enabled)
+    {
+        if (_appData == null) return;
+        _appData.AppOverlayButton.Enabled = enabled;
+        _isInitializingAppOverlay = true;
+        AppOverlayEnableCheck.IsChecked = enabled;
+        _isInitializingAppOverlay = false;
+        AppOverlayOpacitySlider.IsEnabled = enabled;
+        ResetAppOverlayPosBtn.IsEnabled = enabled;
+        RefreshAppOverlayButton();
+        WorkspaceView?.RefreshOverlayButtons();
+        SaveData();
+    }
+
+    private void SetAppOverlayOpacity(double opacity)
+    {
+        if (_appData == null) return;
+        double clamped = Math.Clamp(opacity, 0.10, 1.0);
+        _appData.AppOverlayButton.Opacity = clamped;
+        _isInitializingAppOverlay = true;
+        AppOverlayOpacitySlider.Value = clamped;
+        _isInitializingAppOverlay = false;
+        AppOverlayOpacityText.Text = $"{(int)Math.Round(clamped * 100)}%";
+        _appOverlayButton?.SetBaseOpacity(clamped);
+        SaveData();
+    }
+
+    private void ResetAppOverlayPosition()
+    {
+        if (_appData == null) return;
+        _appData.AppOverlayButton.MonitorDeviceName = string.Empty;
+        _appData.AppOverlayButton.Position = null;
+        RefreshAppOverlayButton();
+        WorkspaceView?.RefreshOverlayButtons();
+        SaveData();
+        SetStatus("Reset floating VibeWorkers button position");
+    }
+
+    private void AppOverlayEnable_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializingAppOverlay || _appData == null) return;
+        SetAppOverlayEnabled(AppOverlayEnableCheck.IsChecked == true);
+    }
+
+    private void AppOverlayOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (AppOverlayOpacityText != null)
+            AppOverlayOpacityText.Text = $"{(int)Math.Round(AppOverlayOpacitySlider.Value * 100)}%";
+        if (_isInitializingAppOverlay || _appData == null) return;
+
+        double val = Math.Clamp(AppOverlayOpacitySlider.Value, 0.10, 1.0);
+        _appData.AppOverlayButton.Opacity = val;
+        _appOverlayButton?.SetBaseOpacity(val);
+        SaveData();
+    }
+
+    private void ResetAppOverlayPos_Click(object sender, RoutedEventArgs e) => ResetAppOverlayPosition();
 
     private void SaveData() => _dataService.Save(_appData);
 
@@ -462,6 +723,8 @@ public partial class MainWindow : Window
         LocknAppView.ShutdownCleanup();
         _snapService.Stop();
         _snapService.Dispose();
+        try { _appOverlayButton.Close(); } catch { }
+        _overlayButtonManager.Dispose();
         _overlayManager.Dispose();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();

@@ -23,8 +23,12 @@ public class QuickItem : INotifyPropertyChanged
     private string _iconPath = string.Empty;
     private string _browserPath = string.Empty;
     private string _browserName = string.Empty;
+    private string _steamAccountName = string.Empty;
+    private string _steamPersonaName = string.Empty;
+    private string _steamId64 = string.Empty;
     private QuickItemType _itemType = QuickItemType.Folder;
     private ImageSource? _icon;
+    private ImageSource? _browserIcon;
 
     public string Id
     {
@@ -41,7 +45,13 @@ public class QuickItem : INotifyPropertyChanged
     public string Path
     {
         get => _path;
-        set { _path = value; OnPropertyChanged(); }
+        set
+        {
+            _path = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(TypeBadge));
+            OnPropertyChanged(nameof(IsSteamGame));
+        }
     }
 
     public string Arguments
@@ -68,11 +78,76 @@ public class QuickItem : INotifyPropertyChanged
         set { _browserName = value; OnPropertyChanged(); OnPropertyChanged(nameof(TypeBadge)); }
     }
 
+    public string SteamAccountName
+    {
+        get => _steamAccountName;
+        set
+        {
+            _steamAccountName = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSteamAccount));
+            OnPropertyChanged(nameof(SteamAccountShortName));
+            OnPropertyChanged(nameof(SteamAccountDisplay));
+        }
+    }
+
+    public string SteamPersonaName
+    {
+        get => _steamPersonaName;
+        set
+        {
+            _steamPersonaName = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SteamAccountShortName));
+            OnPropertyChanged(nameof(SteamAccountDisplay));
+        }
+    }
+
+    public string SteamId64
+    {
+        get => _steamId64;
+        set { _steamId64 = value; OnPropertyChanged(); }
+    }
+
     public QuickItemType ItemType
     {
         get => _itemType;
-        set { _itemType = value; OnPropertyChanged(); OnPropertyChanged(nameof(TypeBadge)); }
+        set
+        {
+            _itemType = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(TypeBadge));
+            OnPropertyChanged(nameof(IsSteamGame));
+            OnPropertyChanged(nameof(IsUrl));
+            OnPropertyChanged(nameof(HasBrowserIcon));
+        }
     }
+
+    [JsonIgnore]
+    public bool IsUrl => ItemType == QuickItemType.Url;
+
+    [JsonIgnore]
+    public bool HasBrowserIcon => IsUrl && _browserIcon != null;
+
+    [JsonIgnore]
+    public bool IsSteamGame => ItemType == QuickItemType.App &&
+                               Path.StartsWith("steam://", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool HasSteamAccount => !string.IsNullOrWhiteSpace(SteamAccountName);
+
+    [JsonIgnore]
+    public string SteamAccountShortName => string.IsNullOrWhiteSpace(SteamAccountName)
+        ? "Current Acc"
+        : (!string.IsNullOrWhiteSpace(SteamPersonaName) ? SteamPersonaName : SteamAccountName);
+
+    [JsonIgnore]
+    public string SteamAccountDisplay => string.IsNullOrWhiteSpace(SteamAccountName)
+        ? "Current Steam Account (Default)"
+        : (!string.IsNullOrWhiteSpace(SteamPersonaName) &&
+           !string.Equals(SteamPersonaName, SteamAccountName, StringComparison.OrdinalIgnoreCase)
+            ? $"{SteamPersonaName} ({SteamAccountName})"
+            : SteamAccountName);
 
     [JsonIgnore]
     public string TypeBadge => ItemType switch
@@ -88,6 +163,18 @@ public class QuickItem : INotifyPropertyChanged
     {
         get => _icon;
         set { _icon = value; OnPropertyChanged(); }
+    }
+
+    [JsonIgnore]
+    public ImageSource? BrowserIcon
+    {
+        get => _browserIcon;
+        set
+        {
+            _browserIcon = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasBrowserIcon));
+        }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

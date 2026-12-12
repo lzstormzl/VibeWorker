@@ -137,6 +137,8 @@ public class ZoneLayoutPreset : INotifyPropertyChanged
     private string _id = Guid.NewGuid().ToString("N")[..8];
     private string _name = "New Layout";
     private bool _isPinnedLayout;
+    private bool _showOverlayButton;
+    private int _linkedWindowCount;
 
     public string Id
     {
@@ -150,6 +152,12 @@ public class ZoneLayoutPreset : INotifyPropertyChanged
         set { _name = value; OnPropertyChanged(); }
     }
 
+    public bool ShowOverlayButton
+    {
+        get => _showOverlayButton;
+        set { _showOverlayButton = value; OnPropertyChanged(); }
+    }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsPinnedLayout
     {
@@ -157,7 +165,53 @@ public class ZoneLayoutPreset : INotifyPropertyChanged
         set { _isPinnedLayout = value; OnPropertyChanged(); }
     }
 
-    public ObservableCollection<ZoneRect> Zones { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int LinkedWindowCount
+    {
+        get => _linkedWindowCount;
+        set
+        {
+            if (_linkedWindowCount == value) return;
+            _linkedWindowCount = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasLinkedWindows));
+            OnPropertyChanged(nameof(LayoutSubtitle));
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasLinkedWindows => _linkedWindowCount > 0;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LayoutSubtitle => _linkedWindowCount > 0
+        ? $"{Zones.Count} zone(s)  •  {_linkedWindowCount} linked"
+        : $"{Zones.Count} zone(s)  •  not linked";
+
+    private ObservableCollection<ZoneRect> _zones = new();
+
+    public ObservableCollection<ZoneRect> Zones
+    {
+        get => _zones;
+        set
+        {
+            if (ReferenceEquals(_zones, value)) return;
+            _zones.CollectionChanged -= OnZonesCollectionChanged;
+            _zones = value ?? new ObservableCollection<ZoneRect>();
+            _zones.CollectionChanged += OnZonesCollectionChanged;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(LayoutSubtitle));
+        }
+    }
+
+    public ZoneLayoutPreset()
+    {
+        _zones.CollectionChanged += OnZonesCollectionChanged;
+    }
+
+    private void OnZonesCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(LayoutSubtitle));
+    }
 
     public ZoneLayoutPreset Clone(string? newName = null)
     {
@@ -181,8 +235,15 @@ public class ZoneLayoutPreset : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
+public class OverlayButtonPosition
+{
+    public double RelX { get; set; } = 0.5;
+    public double RelY { get; set; } = 0.0;
+}
+
 public class WorkspaceSettings
 {
+    public bool WorkspaceEnabled { get; set; } = true;
     public bool SnapEnabled { get; set; } = true;
     public SnapTriggerMode TriggerMode { get; set; } = SnapTriggerMode.AutoOnDrag;
     public bool GroupRaiseOnFocus { get; set; } = true;
@@ -190,5 +251,9 @@ public class WorkspaceSettings
     public string? ActivePresetId { get; set; }
     public string? PinnedPresetId { get; set; }
     public double OverlayOpacity { get; set; } = 0.55;
+    public bool ScreenOverlayButtonEnabled { get; set; } = true;
+    public bool PerLayoutOverlayMigrated { get; set; } = false;
+    public double ScreenOverlayButtonOpacity { get; set; } = 0.60;
+    public Dictionary<string, OverlayButtonPosition> ScreenOverlayButtonPositions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool MinimizeToTray { get; set; } = true;
 }

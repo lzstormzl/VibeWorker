@@ -70,8 +70,17 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
         SelectedListTitle.Text = list.Name;
         foreach (var item in list.Items)
         {
-            string? iconOverride = string.IsNullOrWhiteSpace(item.IconPath) ? item.BrowserPath : item.IconPath;
-            item.Icon ??= ShellIconService.GetIcon(item.Path, item.ItemType, iconOverride);
+            if (item.IsUrl)
+            {
+                item.BrowserIcon ??= !string.IsNullOrWhiteSpace(item.BrowserPath)
+                    ? ShellIconService.GetIcon(item.BrowserPath, QuickItemType.App, item.BrowserPath)
+                    : null;
+            }
+            else
+            {
+                string? iconOverride = string.IsNullOrWhiteSpace(item.IconPath) ? null : item.IconPath;
+                item.Icon ??= ShellIconService.GetIcon(item.Path, item.ItemType, iconOverride);
+            }
         }
 
         string query = SearchBox.Text.Trim();
@@ -83,7 +92,9 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
         {
             ItemsListControl.ItemsSource = list.Items
                 .Where(i => i.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                            i.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
+                            i.Path.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            i.SteamAccountName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            i.SteamPersonaName.Contains(query, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
     }
@@ -445,18 +456,25 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
         var list = SelectedList;
         if (list == null) return;
 
-        var existingPaths = list.Items.Select(i => i.Path);
-        var dlg = new SuggestionPickerDialog(mode, existingPaths)
+        var existingPairs = list.Items.Select(i => (i.Path, i.SteamAccountName));
+        var dlg = new SuggestionPickerDialog(mode, existingPairs)
         {
             Owner = Window.GetWindow(this)
         };
 
         if (dlg.ShowDialog() == true && dlg.SelectedEntries.Count > 0)
         {
+            var chosenSteamAcc = mode == SuggestionMode.SteamGames ? dlg.SelectedSteamAccount : null;
+            string accName = chosenSteamAcc != null && !chosenSteamAcc.IsDefaultCurrent ? chosenSteamAcc.AccountName : string.Empty;
+            string personaName = chosenSteamAcc != null && !chosenSteamAcc.IsDefaultCurrent ? chosenSteamAcc.PersonaName : string.Empty;
+            string steamId64 = chosenSteamAcc != null && !chosenSteamAcc.IsDefaultCurrent ? chosenSteamAcc.SteamId64 : string.Empty;
+
             int added = 0;
             foreach (var entry in dlg.SelectedEntries)
             {
-                if (list.Items.Any(i => string.Equals(i.Path, entry.LaunchPath, StringComparison.OrdinalIgnoreCase)))
+                if (list.Items.Any(i =>
+                        string.Equals(i.Path, entry.LaunchPath, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(i.SteamAccountName, accName, StringComparison.OrdinalIgnoreCase)))
                     continue;
 
                 var item = new QuickItem
@@ -465,6 +483,9 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
                     Path = entry.LaunchPath,
                     IconPath = entry.IconPath,
                     ItemType = entry.ItemType,
+                    SteamAccountName = accName,
+                    SteamPersonaName = personaName,
+                    SteamId64 = steamId64,
                     Icon = entry.Icon ?? ShellIconService.GetIcon(entry.LaunchPath, entry.ItemType, entry.IconPath)
                 };
                 list.Items.Add(item);
@@ -475,7 +496,8 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
             {
                 _saveCallback();
                 RefreshItemsView();
-                _statusCallback($"Added {added} item(s) to \"{list.Name}\"");
+                string accSuffix = !string.IsNullOrWhiteSpace(accName) ? $" (Steam: {personaName})" : string.Empty;
+                _statusCallback($"Added {added} item(s) to \"{list.Name}\"{accSuffix}");
             }
         }
     }
@@ -490,6 +512,9 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
         {
             var item = dlg.ResultItem;
             item.Icon = ShellIconService.GetIcon(item.Path, item.ItemType, item.IconPath);
+            item.BrowserIcon = item.IsUrl && !string.IsNullOrWhiteSpace(item.BrowserPath)
+                ? ShellIconService.GetIcon(item.BrowserPath, QuickItemType.App, item.BrowserPath)
+                : null;
             list.Items.Add(item);
             _saveCallback();
             RefreshItemsView();
@@ -539,19 +564,108 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
         _statusCallback($"Added \"{item.Name}\" to {list.Name}");
     }
 
-    private void LaunchItem_Click(object sender, RoutedEventArgs e)
+    private void PickSteamAccount_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not QuickItem item)
+            return;
+
+        var accounts = SteamAccountService.DiscoverRememberedAccounts(includeDefaultOption: true);
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("DarkQuickContextMenu"),
+            PlacementTarget = btn,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
+        };
+
+        var itemStyle = (Style)FindResource("DarkQuickMenuItem");
+        var sepStyle = (Style)FindResource("DarkQuickSeparator");
+
+        var defaultOption = accounts[0];
+        var defaultMi = new MenuItem
+        {
+            Header = defaultOption.DisplayLabel,
+            IsChecked = !item.HasSteamAccount,
+            Style = itemStyle
+        };
+        defaultMi.Click += (_, _) =>
+        {
+            item.SteamAccountName = string.Empty;
+            item.SteamPersonaName = string.Empty;
+            item.SteamId64 = string.Empty;
+            _saveCallback();
+            _statusCallback($"\"{item.Name}\" → Current Steam Account (Default)");
+        };
+        menu.Items.Add(defaultMi);
+
+        if (accounts.Count > 1)
+        {
+            menu.Items.Add(new Separator { Style = sepStyle });
+            for (int i = 1; i < accounts.Count; i++)
+            {
+                var acc = accounts[i];
+                var mi = new MenuItem
+                {
+                    Header = acc.DisplayLabel,
+                    IsChecked = string.Equals(item.SteamAccountName, acc.AccountName, StringComparison.OrdinalIgnoreCase),
+                    Style = itemStyle
+                };
+                mi.Click += (_, _) =>
+                {
+                    item.SteamAccountName = acc.AccountName;
+                    item.SteamPersonaName = acc.PersonaName;
+                    item.SteamId64 = acc.SteamId64;
+                    _saveCallback();
+                    _statusCallback($"\"{item.Name}\" → Steam account \"{acc.ShortDisplayName}\" ({acc.AccountName})");
+                };
+                menu.Items.Add(mi);
+            }
+        }
+        else
+        {
+            menu.Items.Add(new Separator { Style = sepStyle });
+            menu.Items.Add(new MenuItem
+            {
+                Header = "No remembered Steam accounts found",
+                IsEnabled = false,
+                Style = itemStyle
+            });
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private async void LaunchItem_Click(object sender, RoutedEventArgs e)
     {
         if (_isDraggingItem) return;
         if (sender is FrameworkElement fe && fe.Tag is QuickItem item)
         {
-            LaunchItem(item);
+            await LaunchItemAsync(item);
         }
     }
 
-    private void LaunchItem(QuickItem item)
+    private async Task LaunchItemAsync(QuickItem item)
     {
         try
         {
+            if (item.IsSteamGame && item.HasSteamAccount)
+            {
+                var (success, message) = await SteamAccountService.LaunchSteamGameForAccountAsync(
+                    item.Path,
+                    item.Arguments,
+                    item.SteamAccountName,
+                    item.SteamId64,
+                    item.SteamPersonaName,
+                    item.Name,
+                    status => Dispatcher.BeginInvoke(() => _statusCallback(status)));
+
+                _statusCallback(message);
+                if (!success)
+                {
+                    LockMessageDialog.ShowError(Window.GetWindow(this), "Steam Account Switch", message);
+                }
+                return;
+            }
+
             ProcessStartInfo psi;
 
             if (item.ItemType == QuickItemType.Url &&
@@ -594,7 +708,7 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
         }
     }
 
-    private void OpenAll_Click(object sender, RoutedEventArgs e)
+    private async void OpenAll_Click(object sender, RoutedEventArgs e)
     {
         var list = SelectedList;
         if (list == null || list.Items.Count == 0) return;
@@ -605,9 +719,9 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
             if (res != MessageBoxResult.Yes) return;
         }
 
-        foreach (var item in list.Items)
+        foreach (var item in list.Items.ToList())
         {
-            LaunchItem(item);
+            await LaunchItemAsync(item);
         }
     }
 
@@ -733,8 +847,14 @@ public partial class QuickListsToolView : System.Windows.Controls.UserControl
                 item.IconPath = dlg.ResultItem.IconPath;
                 item.BrowserPath = dlg.ResultItem.BrowserPath;
                 item.BrowserName = dlg.ResultItem.BrowserName;
+                item.SteamAccountName = dlg.ResultItem.SteamAccountName;
+                item.SteamPersonaName = dlg.ResultItem.SteamPersonaName;
+                item.SteamId64 = dlg.ResultItem.SteamId64;
                 item.ItemType = dlg.ResultItem.ItemType;
                 item.Icon = ShellIconService.GetIcon(item.Path, item.ItemType, item.IconPath);
+                item.BrowserIcon = item.IsUrl && !string.IsNullOrWhiteSpace(item.BrowserPath)
+                    ? ShellIconService.GetIcon(item.BrowserPath, QuickItemType.App, item.BrowserPath)
+                    : null;
                 _saveCallback();
                 RefreshItemsView();
             }

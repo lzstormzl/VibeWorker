@@ -29,6 +29,10 @@ public class WindowSnapService : IDisposable
     private readonly Dictionary<string, IntPtr> _zoneWindows = new(StringComparer.OrdinalIgnoreCase);
     // HWNDs currently pinned HWND_TOPMOST by VibeWorkers
     private readonly HashSet<IntPtr> _pinnedHwnds = new();
+    // Monitors whose workzone is currently raised/active: MonitorDeviceName -> PresetId
+    private readonly Dictionary<string, string> _raisedPresetByMonitor = new(StringComparer.OrdinalIgnoreCase);
+    // HWNDs explicitly pushed down by the overlay button toggle (temporarily suppresses pinned re-topmost)
+    private readonly HashSet<IntPtr> _pushedDownHwnds = new();
 
     private bool _wasLButtonDown;
     private bool _isDraggingWindow;
@@ -44,6 +48,9 @@ public class WindowSnapService : IDisposable
     private DateTime _lastRaiseUtc = DateTime.MinValue;
     private int _tickCounter;
 
+    private bool _isWorkspaceActive = true;
+
+    public bool IsWorkspaceActive => _isWorkspaceActive;
     public bool IsEnabled { get; set; } = true;
     public bool IsPausedForEditor { get; set; }
     public bool GroupRaiseOnFocus { get; set; } = true;
@@ -51,11 +58,16 @@ public class WindowSnapService : IDisposable
     public SnapTriggerMode TriggerMode { get; set; } = SnapTriggerMode.AutoOnDrag;
     public IReadOnlyList<ZoneRect> ActiveZones { get; set; } = Array.Empty<ZoneRect>();
     public IReadOnlyList<ZoneLayoutPreset> AllPresets { get; set; } = Array.Empty<ZoneLayoutPreset>();
+    public string? ActivePresetId { get; set; }
     public string? PinnedPresetId { get; set; }
+    public Func<IntPtr, bool>? IsInternalOverlayHwnd { get; set; }
 
     public event Action<bool, ZoneRect?>? OverlayStateChanged;
     public event Action<string>? StatusMessage;
     public event Action? LinkedWindowsChanged;
+    public event Action? ZOrderEnforced;
+    public event Action? OverlayTopMostCheckRequested;
+    public event Action? RaiseStateChanged;
 
     public WindowSnapService()
     {
@@ -75,6 +87,34 @@ public class WindowSnapService : IDisposable
         ResetDragState();
         UnpinAllWindows();
         OverlayStateChanged?.Invoke(false, null);
+    }
+
+    public void SetWorkspaceActive(bool active, bool announceStatus = false)
+    {
+        if (_isWorkspaceActive == active)
+        {
+            if (!active)
+                OverlayStateChanged?.Invoke(false, null);
+            return;
+        }
+
+        _isWorkspaceActive = active;
+        if (!active)
+        {
+            ResetDragState();
+            OverlayStateChanged?.Invoke(false, null);
+            ReconcilePinnedWindows();
+            if (announceStatus)
+                StatusMessage?.Invoke("Workspace Zones OFF — snapping, Alt+Tab group, pins & overlay buttons paused");
+        }
+        else
+        {
+            SyncLinkedTitles();
+            ReconcilePinnedWindows();
+            RefreshOverlayVisibility();
+            if (announceStatus)
+                StatusMessage?.Invoke("Workspace Zones ON — all enabled workspace features active");
+        }
     }
 
     public void SetEditorPaused(bool paused)
@@ -113,6 +153,8 @@ public class WindowSnapService : IDisposable
             }
         }
         _pinnedHwnds.Clear();
+        _pushedDownHwnds.Clear();
+        _raisedPresetByMonitor.Clear();
 
         if (activeFg != IntPtr.Zero && Win32Native.IsWindow(activeFg))
         {
@@ -132,7 +174,7 @@ public class WindowSnapService : IDisposable
         var desired = new HashSet<IntPtr>();
         ZoneLayoutPreset? pinnedPreset = null;
 
-        if (!IsPausedForEditor && !string.IsNullOrEmpty(PinnedPresetId))
+        if (!IsPausedForEditor && _isWorkspaceActive && !string.IsNullOrEmpty(PinnedPresetId))
         {
             pinnedPreset = AllPresets.FirstOrDefault(p =>
                 string.Equals(p.Id, PinnedPresetId, StringComparison.OrdinalIgnoreCase));
@@ -144,7 +186,10 @@ public class WindowSnapService : IDisposable
                     if (!zone.IsPinned) continue;
                     if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd))
                     {
-                        desired.Add(hwnd);
+                        if (announceStatus)
+                            _pushedDownHwnds.Remove(hwnd);
+                        if (!_pushedDownHwnds.Contains(hwnd))
+                            desired.Add(hwnd);
                     }
                 }
             }
@@ -155,7 +200,7 @@ public class WindowSnapService : IDisposable
         bool hadAccessDenied = false;
 
         // 1. Unpin any window no longer in the single pinned layout's pinned zones —
-        //    keep them right in place at the top of the normal Z-band instead of sinking behind other windows!
+        //    keep non-pushed-down windows at the top of the normal Z-band instead of sinking behind other windows!
         IntPtr activeFg = Win32Native.GetForegroundWindow();
         var unpinnedList = new List<IntPtr>();
         foreach (var oldHwnd in _pinnedHwnds.ToList())
@@ -164,8 +209,11 @@ public class WindowSnapService : IDisposable
             if (Win32Native.IsWindow(oldHwnd))
             {
                 Win32Native.SetWindowPos(oldHwnd, Win32Native.HWND_NOTOPMOST, 0, 0, 0, 0, unpinFlags);
-                Win32Native.SetWindowPos(oldHwnd, Win32Native.HWND_TOP, 0, 0, 0, 0, unpinFlags | Win32Native.SWP_SHOWWINDOW);
-                unpinnedList.Add(oldHwnd);
+                if (!_pushedDownHwnds.Contains(oldHwnd))
+                {
+                    Win32Native.SetWindowPos(oldHwnd, Win32Native.HWND_TOP, 0, 0, 0, 0, unpinFlags | Win32Native.SWP_SHOWWINDOW);
+                    unpinnedList.Add(oldHwnd);
+                }
             }
             _pinnedHwnds.Remove(oldHwnd);
         }
@@ -199,6 +247,11 @@ public class WindowSnapService : IDisposable
             _pinnedHwnds.Add(hwnd);
         }
 
+        if (desired.Count > 0)
+        {
+            ZOrderEnforced?.Invoke();
+        }
+
         if (announceStatus)
         {
             if (pinnedPreset == null)
@@ -223,10 +276,11 @@ public class WindowSnapService : IDisposable
 
     private void EnforcePinnedTopMost()
     {
-        if (IsPausedForEditor || _pinnedHwnds.Count == 0)
+        if (IsPausedForEditor || !_isWorkspaceActive || _pinnedHwnds.Count == 0)
             return;
 
         const uint flags = Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE;
+        bool enforced = false;
         foreach (var hwnd in _pinnedHwnds.ToList())
         {
             if (!Win32Native.IsWindow(hwnd))
@@ -235,16 +289,22 @@ public class WindowSnapService : IDisposable
                 continue;
             }
 
-            if (Win32Native.IsIconic(hwnd))
+            if (Win32Native.IsIconic(hwnd) || _pushedDownHwnds.Contains(hwnd))
                 continue;
 
             Win32Native.SetWindowPos(hwnd, Win32Native.HWND_TOPMOST, 0, 0, 0, 0, flags);
+            enforced = true;
+        }
+
+        if (enforced)
+        {
+            ZOrderEnforced?.Invoke();
         }
     }
 
     public void RefreshOverlayVisibility()
     {
-        if (!IsEnabled || IsPausedForEditor || ActiveZones.Count == 0)
+        if (!IsEnabled || !_isWorkspaceActive || IsPausedForEditor || ActiveZones.Count == 0)
         {
             OverlayStateChanged?.Invoke(false, null);
             return;
@@ -357,27 +417,99 @@ public class WindowSnapService : IDisposable
         return newlyLinked;
     }
 
+    public bool IsPresetRaisedOnMonitor(string presetId, string monitorDeviceName)
+    {
+        if (string.IsNullOrEmpty(presetId) || string.IsNullOrEmpty(monitorDeviceName))
+            return false;
+
+        return _raisedPresetByMonitor.TryGetValue(monitorDeviceName, out var currentPresetId) &&
+               string.Equals(currentPresetId, presetId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public int GetLinkedWindowCountForPresetOnMonitor(ZoneLayoutPreset preset, string monitorDeviceName)
+    {
+        if (preset == null || string.IsNullOrEmpty(monitorDeviceName) || preset.Zones.Count == 0)
+            return 0;
+
+        var monitors = MonitorService.GetMonitors();
+        var seen = new HashSet<IntPtr>();
+        foreach (var zone in preset.Zones)
+        {
+            var zMon = MonitorService.FindMonitorForZone(zone, monitors);
+            if (zMon == null || !string.Equals(zMon.DeviceName, monitorDeviceName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd))
+                seen.Add(hwnd);
+        }
+        return seen.Count;
+    }
+
     /// <summary>
     /// Brings all linked windows in the active layout (or a specific monitor) to the front together.
     /// </summary>
     public int BringAllZonedWindowsToFront(string? onlyMonitorDeviceName = null)
     {
+        var activePreset = !string.IsNullOrEmpty(ActivePresetId)
+            ? AllPresets.FirstOrDefault(p => string.Equals(p.Id, ActivePresetId, StringComparison.OrdinalIgnoreCase))
+            : AllPresets.FirstOrDefault();
+
+        if (activePreset != null)
+        {
+            return BringPresetWindowsToFront(activePreset, onlyMonitorDeviceName);
+        }
+
+        StatusMessage?.Invoke("No active layout preset selected");
+        return 0;
+    }
+
+    /// <summary>
+    /// Brings all linked windows of a specific layout preset (optionally filtered to one monitor)
+    /// to the front, smoothly pushing any previously raised layout on the same screen behind.
+    /// </summary>
+    public int BringPresetWindowsToFront(ZoneLayoutPreset preset, string? onlyMonitorDeviceName = null)
+    {
         PruneDeadWindows();
 
         var monitors = MonitorService.GetMonitors();
-        var targets = new List<IntPtr>();
+        DisplayScreenInfo? targetMon = !string.IsNullOrEmpty(onlyMonitorDeviceName)
+            ? monitors.FirstOrDefault(m => string.Equals(m.DeviceName, onlyMonitorDeviceName, StringComparison.OrdinalIgnoreCase))
+            : null;
 
-        foreach (var zone in ActiveZones)
+        List<ZoneRect> targetZones;
+        if (!string.IsNullOrEmpty(onlyMonitorDeviceName))
+        {
+            targetZones = preset.Zones.Where(z =>
+            {
+                var zMon = MonitorService.FindMonitorForZone(z, monitors);
+                return zMon != null && string.Equals(zMon.DeviceName, onlyMonitorDeviceName, StringComparison.OrdinalIgnoreCase);
+            }).ToList();
+        }
+        else
+        {
+            targetZones = preset.Zones.ToList();
+        }
+
+        if (targetZones.Count == 0)
+        {
+            StatusMessage?.Invoke(targetMon != null
+                ? $"No zones in \"{preset.Name}\" on Screen {targetMon.DisplayNumber}"
+                : $"No zones configured in \"{preset.Name}\"");
+            return 0;
+        }
+
+        // Auto-detect any unlinked open windows already sitting in target zones without stealing windows linked to other layouts
+        bool hasUnlinkedZone = targetZones.Any(z => !_zoneWindows.TryGetValue(z.Id, out var h) || !Win32Native.IsWindow(h));
+        if (hasUnlinkedZone)
+        {
+            DetectWindowsInZones(false, targetZones);
+        }
+
+        var targets = new List<IntPtr>();
+        foreach (var zone in targetZones)
         {
             if (!_zoneWindows.TryGetValue(zone.Id, out var hwnd)) continue;
             if (!Win32Native.IsWindow(hwnd)) continue;
-
-            if (!string.IsNullOrEmpty(onlyMonitorDeviceName))
-            {
-                var zMon = MonitorService.FindMonitorForZone(zone, monitors);
-                if (zMon == null || !string.Equals(zMon.DeviceName, onlyMonitorDeviceName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-            }
 
             if (!targets.Contains(hwnd))
                 targets.Add(hwnd);
@@ -385,20 +517,64 @@ public class WindowSnapService : IDisposable
 
         if (targets.Count == 0)
         {
-            // Try auto-detecting first in case windows are already sitting in zones
-            DetectWindowsInZones(false);
-            foreach (var zone in ActiveZones)
+            if (targetMon != null && IsPresetRaisedOnMonitor(preset.Id, targetMon.DeviceName))
             {
-                if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd) && !targets.Contains(hwnd))
-                    targets.Add(hwnd);
+                _raisedPresetByMonitor.Remove(targetMon.DeviceName);
+                RaiseStateChanged?.Invoke();
+            }
+
+            StatusMessage?.Invoke(targetMon != null
+                ? $"No windows linked to \"{preset.Name}\" on Screen {targetMon.DisplayNumber} yet — drag windows into zones first"
+                : $"No windows linked to \"{preset.Name}\" yet — drag windows into zones first");
+            return 0;
+        }
+
+        var affectedMonitors = targetZones
+            .Select(z => MonitorService.FindMonitorForZone(z, monitors))
+            .Where(m => m != null)
+            .DistinctBy(m => m!.DeviceName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var targetSet = new HashSet<IntPtr>(targets);
+
+        // Preserve natural Z-order stack: if the previous layout on this screen was Pinned (TopMost),
+        // demote it only to top of the normal band (HWND_NOTOPMOST, NOT HWND_BOTTOM!) so it stays directly underneath
+        // the newly raised layout instead of sinking behind old unlinked windows.
+        const uint backFlags = Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER;
+        foreach (var mon in affectedMonitors)
+        {
+            if (mon == null) continue;
+            if (_raisedPresetByMonitor.TryGetValue(mon.DeviceName, out var prevPresetId) &&
+                !string.Equals(prevPresetId, preset.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                var prevPreset = AllPresets.FirstOrDefault(p =>
+                    string.Equals(p.Id, prevPresetId, StringComparison.OrdinalIgnoreCase));
+                if (prevPreset != null)
+                {
+                    foreach (var pz in prevPreset.Zones)
+                    {
+                        var pMon = MonitorService.FindMonitorForZone(pz, monitors);
+                        if (pMon == null || !string.Equals(pMon.DeviceName, mon.DeviceName, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        if (_zoneWindows.TryGetValue(pz.Id, out var prevHwnd) &&
+                            Win32Native.IsWindow(prevHwnd) &&
+                            !targetSet.Contains(prevHwnd) &&
+                            Win32Native.IsWindowTopMost(prevHwnd))
+                        {
+                            _pushedDownHwnds.Add(prevHwnd);
+                            Win32Native.SetWindowPos(prevHwnd, Win32Native.HWND_NOTOPMOST, 0, 0, 0, 0, backFlags);
+                        }
+                    }
+                }
             }
         }
 
-        if (targets.Count == 0)
-        {
-            StatusMessage?.Invoke("No windows linked to zones yet — drag windows into zones first");
-            return 0;
-        }
+        // Clear any push-down suppression on the newly raised layout's windows
+        foreach (var h in targets)
+            _pushedDownHwnds.Remove(h);
+        if (!string.IsNullOrEmpty(PinnedPresetId))
+            ReconcilePinnedWindows();
 
         _isRaisingGroup = true;
         _lastRaiseUtc = DateTime.UtcNow;
@@ -415,20 +591,122 @@ public class WindowSnapService : IDisposable
 
             bool accessDenied = PromoteWindowsAtomic(siblings, leader);
 
+            foreach (var mon in affectedMonitors)
+            {
+                if (mon != null)
+                    _raisedPresetByMonitor[mon.DeviceName] = preset.Id;
+            }
+            RaiseStateChanged?.Invoke();
+
             // Second settle pass at 120ms handles async WM_ACTIVATEAPP / Slate reordering (e.g. Unreal Engine + Explorer)
             var capturedSiblings = siblings.ToList();
             var settleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             settleTimer.Tick += (_, _) =>
             {
                 settleTimer.Stop();
-                if (!Win32Native.IsWindow(leader)) return;
+                if (!Win32Native.IsWindow(leader) || _pushedDownHwnds.Contains(leader)) return;
                 PromoteWindowsAtomic(capturedSiblings, leader);
             };
             settleTimer.Start();
 
+            // Extra 280ms overlay-topmost reinforcement catches late async cross-process activation (e.g. Unreal/Maya/Chrome)
+            var overlayReinforceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+            overlayReinforceTimer.Tick += (_, _) =>
+            {
+                overlayReinforceTimer.Stop();
+                ZOrderEnforced?.Invoke();
+            };
+            overlayReinforceTimer.Start();
+
+            string screenSuffix = targetMon != null ? $" on Screen {targetMon.DisplayNumber}" : string.Empty;
             StatusMessage?.Invoke(accessDenied
-                ? $"Raised {targets.Count} windows (⚠ some need VibeWorkers Run as Administrator)"
-                : $"Brought {targets.Count} workspace window(s) to front");
+                ? $"Raised \"{preset.Name}\" ({targets.Count} window(s){screenSuffix}) (⚠ some need VibeWorkers Run as Administrator)"
+                : $"Switched to \"{preset.Name}\" ({targets.Count} window(s){screenSuffix})");
+            return targets.Count;
+        }
+        finally
+        {
+            _isRaisingGroup = false;
+        }
+    }
+
+    /// <summary>
+    /// Pushes all linked windows of a specific layout preset on the given monitor down to the bottom layer,
+    /// leaving all other layouts' buttons cyan (not auto-activating another layout).
+    /// </summary>
+    public int SendPresetWindowsToBack(ZoneLayoutPreset preset, string monitorDeviceName)
+    {
+        PruneDeadWindows();
+
+        var monitors = MonitorService.GetMonitors();
+        var targetMon = monitors.FirstOrDefault(m =>
+            string.Equals(m.DeviceName, monitorDeviceName, StringComparison.OrdinalIgnoreCase));
+
+        if (IsPresetRaisedOnMonitor(preset.Id, monitorDeviceName))
+        {
+            _raisedPresetByMonitor.Remove(monitorDeviceName);
+        }
+
+        var targets = new List<IntPtr>();
+        foreach (var zone in preset.Zones)
+        {
+            var zMon = MonitorService.FindMonitorForZone(zone, monitors);
+            if (zMon == null || !string.Equals(zMon.DeviceName, monitorDeviceName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd) && !targets.Contains(hwnd))
+                targets.Add(hwnd);
+        }
+
+        if (targets.Count == 0)
+        {
+            RaiseStateChanged?.Invoke();
+            return 0;
+        }
+
+        _isRaisingGroup = true;
+        _lastRaiseUtc = DateTime.UtcNow;
+        bool hadAccessDenied = false;
+
+        try
+        {
+            const uint flags = Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER;
+
+            foreach (var h in targets)
+            {
+                _pushedDownHwnds.Add(h);
+                if (Win32Native.IsWindowTopMost(h))
+                {
+                    Win32Native.SetWindowPos(h, Win32Native.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+                }
+
+                if (!Win32Native.SetWindowPos(h, Win32Native.HWND_BOTTOM, 0, 0, 0, 0, flags))
+                {
+                    if (Marshal.GetLastWin32Error() == 5)
+                        hadAccessDenied = true;
+                }
+            }
+
+            // Focus whatever window naturally sits directly underneath on this screen (excluding ONLY the layout just pushed down)
+            var targetSet = new HashSet<IntPtr>(targets);
+            IntPtr underHwnd = targetMon != null
+                ? FindTopVisibleWindowOnMonitor(targetMon, targetSet)
+                : IntPtr.Zero;
+
+            if (underHwnd != IntPtr.Zero && Win32Native.IsWindow(underHwnd))
+            {
+                Win32Native.AllowSetForegroundWindow(-1);
+                Win32Native.SetForegroundWindow(underHwnd);
+                _lastForegroundHwnd = underHwnd;
+            }
+
+            ZOrderEnforced?.Invoke();
+            RaiseStateChanged?.Invoke();
+
+            string screenSuffix = targetMon != null ? $" on Screen {targetMon.DisplayNumber}" : string.Empty;
+            StatusMessage?.Invoke(hadAccessDenied
+                ? $"Sent \"{preset.Name}\" to bottom{screenSuffix} (⚠ some need VibeWorkers Run as Administrator)"
+                : $"Sent \"{preset.Name}\" ({targets.Count} window(s){screenSuffix}) to bottom layer");
             return targets.Count;
         }
         finally
@@ -439,18 +717,39 @@ public class WindowSnapService : IDisposable
 
     private void PollTick(object? sender, EventArgs e)
     {
+        if (!_isWorkspaceActive)
+        {
+            if (_isDraggingWindow)
+            {
+                ResetDragState();
+                OverlayStateChanged?.Invoke(false, null);
+            }
+            return;
+        }
+
         _tickCounter++;
+        if (_tickCounter % 8 == 0 && !IsPausedForEditor)
+        {
+            OverlayTopMostCheckRequested?.Invoke();
+        }
         if (_tickCounter % 12 == 0 && !IsPausedForEditor && _pinnedHwnds.Count > 0)
         {
             // Keep pinned zones locked above everything if another app drops their topmost flag
+            bool reasserted = false;
             foreach (var hwnd in _pinnedHwnds.ToList())
             {
-                if (Win32Native.IsWindow(hwnd) && !Win32Native.IsIconic(hwnd) && !Win32Native.IsWindowTopMost(hwnd))
+                if (Win32Native.IsWindow(hwnd) && !Win32Native.IsIconic(hwnd) && !_pushedDownHwnds.Contains(hwnd) && !Win32Native.IsWindowTopMost(hwnd))
                 {
                     Win32Native.SetWindowPos(
                         hwnd, Win32Native.HWND_TOPMOST, 0, 0, 0, 0,
                         Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
+                    reasserted = true;
                 }
+            }
+
+            if (reasserted)
+            {
+                ZOrderEnforced?.Invoke();
             }
         }
         if (_tickCounter >= 40) // ~1 second periodic title sync & cleanup
@@ -460,6 +759,11 @@ public class WindowSnapService : IDisposable
             {
                 ReconcilePinnedWindows();
                 LinkedWindowsChanged?.Invoke();
+            }
+
+            if (_raisedPresetByMonitor.Count > 0 && (DateTime.UtcNow - _lastRaiseUtc).TotalMilliseconds >= 300)
+            {
+                SyncRaisedMonitorStates();
             }
         }
 
@@ -496,7 +800,7 @@ public class WindowSnapService : IDisposable
 
     private void CheckForegroundGroupRaise()
     {
-        if (IsPausedForEditor || _isDraggingWindow || _isRaisingGroup)
+        if (!_isWorkspaceActive || IsPausedForEditor || _isDraggingWindow || _isRaisingGroup)
             return;
 
         // Wait until Alt key is released so we don't fire mid Alt+Tab cycling
@@ -507,7 +811,7 @@ public class WindowSnapService : IDisposable
         if (fg == IntPtr.Zero || fg == _lastForegroundHwnd)
             return;
 
-        if (IsTransientShellWindow(fg))
+        if (IsTransientShellWindow(fg) || IsInternalOverlayHwnd?.Invoke(fg) == true)
             return;
 
         IntPtr prevFg = _lastForegroundHwnd;
@@ -519,15 +823,30 @@ public class WindowSnapService : IDisposable
             EnforcePinnedTopMost();
         }
 
+        // Always keep floating overlay buttons above whatever window just became foreground (especially pinned/topmost windows!)
+        ZOrderEnforced?.Invoke();
+
+        var leaderZone = FindZoneForHwnd(fg);
+        if (leaderZone == null)
+        {
+            if (_raisedPresetByMonitor.Count > 0 && (DateTime.UtcNow - _lastRaiseUtc).TotalMilliseconds >= 300)
+            {
+                SyncRaisedMonitorStates();
+            }
+            return;
+        }
+
+        // User manually switched back into a zoned window: clear any push-down suppression for it
+        if (_pushedDownHwnds.Remove(fg))
+        {
+            ReconcilePinnedWindows();
+        }
+
         if (!GroupRaiseOnFocus || _zoneWindows.Count < 2)
             return;
 
         // Avoid rapid re-triggers
         if ((DateTime.UtcNow - _lastRaiseUtc).TotalMilliseconds < 220)
-            return;
-
-        var leaderZone = FindZoneForHwnd(fg);
-        if (leaderZone == null)
             return;
 
         // Only raise the group when switching FROM an outside window INTO the workspace group
@@ -571,6 +890,26 @@ public class WindowSnapService : IDisposable
         if (siblings.Count == 0)
             return;
 
+        _pushedDownHwnds.Remove(leaderHwnd);
+        foreach (var sib in siblings)
+            _pushedDownHwnds.Remove(sib);
+
+        var allMonitors = monitors ?? MonitorService.GetMonitors();
+        var raisedMons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var lm = MonitorService.FindMonitorForZone(leaderZone, allMonitors);
+        if (lm != null) raisedMons.Add(lm.DeviceName);
+        if (GroupScope == GroupRaiseScope.AllZonesInLayout)
+        {
+            foreach (var z in ActiveZones)
+            {
+                if (_zoneWindows.TryGetValue(z.Id, out var h) && (h == leaderHwnd || siblings.Contains(h)))
+                {
+                    var zm = MonitorService.FindMonitorForZone(z, allMonitors);
+                    if (zm != null) raisedMons.Add(zm.DeviceName);
+                }
+            }
+        }
+
         _isRaisingGroup = true;
         _lastRaiseUtc = DateTime.UtcNow;
 
@@ -578,12 +917,21 @@ public class WindowSnapService : IDisposable
         {
             bool accessDenied = PromoteWindowsAtomic(siblings, leaderHwnd);
 
+            if (!string.IsNullOrEmpty(ActivePresetId))
+            {
+                foreach (var monDev in raisedMons)
+                    _raisedPresetByMonitor[monDev] = ActivePresetId;
+            }
+            if (raisedMons.Count > 0)
+                RaiseStateChanged?.Invoke();
+
             // Second settle pass after 120ms catches Unreal Engine / Maya async WM_ACTIVATEAPP Z-order shuffling
             var capturedSiblings = siblings.ToList();
             var settleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             settleTimer.Tick += (_, _) =>
             {
                 settleTimer.Stop();
+                if (_pushedDownHwnds.Contains(leaderHwnd)) return;
                 IntPtr currentFg = Win32Native.GetForegroundWindow();
                 // Keep lifting only if user is still focused on the leader or another window in the same group
                 if (currentFg != leaderHwnd && FindZoneForHwnd(currentFg) == null)
@@ -680,6 +1028,7 @@ public class WindowSnapService : IDisposable
             Win32Native.SetForegroundWindow(leaderHwnd);
         }
 
+        ZOrderEnforced?.Invoke();
         return hadAccessDenied;
     }
 
@@ -859,9 +1208,13 @@ public class WindowSnapService : IDisposable
             }
         }
 
+        bool wasDragging = _isDraggingWindow;
         ResetDragState();
-        bool keepVisible = IsEnabled && !IsPausedForEditor && TriggerMode == SnapTriggerMode.AlwaysShowOverlay && ActiveZones.Count > 0;
-        OverlayStateChanged?.Invoke(keepVisible, null);
+        if (wasDragging)
+        {
+            bool keepVisible = IsEnabled && !IsPausedForEditor && TriggerMode == SnapTriggerMode.AlwaysShowOverlay && ActiveZones.Count > 0;
+            OverlayStateChanged?.Invoke(keepVisible, null);
+        }
     }
 
     private void ResetDragState()
@@ -917,6 +1270,7 @@ public class WindowSnapService : IDisposable
                 _zoneWindows.Remove(oldId);
 
             _zoneWindows[zone.Id] = hwnd;
+            _pushedDownHwnds.Remove(hwnd);
             _lastForegroundHwnd = hwnd;
             SyncLinkedTitles();
             ReconcilePinnedWindows();
@@ -958,25 +1312,211 @@ public class WindowSnapService : IDisposable
             _zoneWindows.Remove(k);
             changed = true;
         }
+        _pushedDownHwnds.RemoveWhere(h => !Win32Native.IsWindow(h));
         return changed;
+    }
+
+    private void SyncRaisedMonitorStates()
+    {
+        if (_raisedPresetByMonitor.Count == 0)
+            return;
+
+        bool changed = false;
+        foreach (var kv in _raisedPresetByMonitor.ToList())
+        {
+            var preset = AllPresets.FirstOrDefault(p =>
+                string.Equals(p.Id, kv.Value, StringComparison.OrdinalIgnoreCase));
+
+            if (preset == null || !IsPresetWorkzoneOnTop(preset, kv.Key))
+            {
+                _raisedPresetByMonitor.Remove(kv.Key);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            RaiseStateChanged?.Invoke();
+        }
+    }
+
+    private bool IsPresetWorkzoneOnTop(ZoneLayoutPreset preset, string monitorDeviceName)
+    {
+        var monitors = MonitorService.GetMonitors();
+        var visibleWorkzone = new Dictionary<IntPtr, Win32Native.RECT>();
+
+        foreach (var zone in preset.Zones)
+        {
+            var zMon = MonitorService.FindMonitorForZone(zone, monitors);
+            if (zMon == null || !string.Equals(zMon.DeviceName, monitorDeviceName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!_zoneWindows.TryGetValue(zone.Id, out var hwnd)) continue;
+            if (!Win32Native.IsWindow(hwnd) || !Win32Native.IsWindowVisible(hwnd) || Win32Native.IsIconic(hwnd)) continue;
+            if (_pushedDownHwnds.Contains(hwnd)) continue;
+
+            if (TryGetVisibleBounds(hwnd, out var rect))
+            {
+                visibleWorkzone[hwnd] = rect;
+            }
+        }
+
+        if (visibleWorkzone.Count == 0)
+            return false;
+
+        var remaining = new HashSet<IntPtr>(visibleWorkzone.Keys);
+        bool covered = false;
+
+        Win32Native.EnumWindows((hwnd, _) =>
+        {
+            if (remaining.Contains(hwnd))
+            {
+                remaining.Remove(hwnd);
+                return remaining.Count > 0;
+            }
+
+            if (!IsRelevantAppWindowForZOrder(hwnd))
+                return true;
+
+            // Ignore floating child dialogs/toolbars owned by one of the workzone windows themselves (e.g. Unreal/Maya)
+            IntPtr ownerHwnd = Win32Native.GetWindow(hwnd, Win32Native.GW_OWNER);
+            if (ownerHwnd != IntPtr.Zero && visibleWorkzone.ContainsKey(ownerHwnd))
+                return true;
+
+            if (!TryGetVisibleBounds(hwnd, out var otherRect))
+                return true;
+
+            bool otherTopMost = Win32Native.IsWindowTopMost(hwnd);
+
+            foreach (var remHwnd in remaining)
+            {
+                var wzRect = visibleWorkzone[remHwnd];
+                int interW = Math.Min(otherRect.Right, wzRect.Right) - Math.Max(otherRect.Left, wzRect.Left);
+                int interH = Math.Min(otherRect.Bottom, wzRect.Bottom) - Math.Max(otherRect.Top, wzRect.Top);
+                if (interW <= 40 || interH <= 40)
+                    continue;
+
+                // Ignore small 3rd-party topmost widgets/PiP windows above non-pinned workzones
+                if (otherTopMost && !Win32Native.IsWindowTopMost(remHwnd))
+                {
+                    double wzArea = Math.Max(1.0, (double)wzRect.Width * wzRect.Height);
+                    double coverRatio = ((double)interW * interH) / wzArea;
+                    if (coverRatio < 0.70)
+                        continue;
+                }
+
+                covered = true;
+                return false;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        return !covered && remaining.Count == 0;
+    }
+
+    private IntPtr FindTopVisibleWindowOnMonitor(DisplayScreenInfo monitor, HashSet<IntPtr> excludedHwnds)
+    {
+        IntPtr found = IntPtr.Zero;
+        Win32Native.EnumWindows((hwnd, _) =>
+        {
+            if (excludedHwnds.Contains(hwnd))
+                return true;
+
+            if (!IsRelevantAppWindowForZOrder(hwnd))
+                return true;
+
+            if (!WindowOverlapsMonitor(hwnd, monitor))
+                return true;
+
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+
+        return found;
+    }
+
+    private bool WindowOverlapsMonitor(IntPtr hwnd, DisplayScreenInfo monitor)
+    {
+        if (!TryGetVisibleBounds(hwnd, out var rect))
+            return false;
+
+        var b = monitor.Bounds;
+        int interW = Math.Min(rect.Right, b.Right) - Math.Max(rect.Left, b.Left);
+        int interH = Math.Min(rect.Bottom, b.Bottom) - Math.Max(rect.Top, b.Top);
+        return interW > 40 && interH > 40;
+    }
+
+    private bool IsRelevantAppWindowForZOrder(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        if (!Win32Native.IsWindowVisible(hwnd) || Win32Native.IsIconic(hwnd)) return false;
+        if (Win32Native.IsWindowCloaked(hwnd)) return false;
+
+        Win32Native.GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == _ownProcessId) return false;
+
+        int exStyle = Win32Native.GetWindowLong(hwnd, Win32Native.GWL_EXSTYLE);
+        if ((exStyle & (Win32Native.WS_EX_TOOLWINDOW | Win32Native.WS_EX_TRANSPARENT)) != 0)
+            return false;
+
+        string cls = Win32Native.GetWindowClassName(hwnd);
+        if (IgnoredClasses.Contains(cls)) return false;
+
+        if (!TryGetVisibleBounds(hwnd, out var rect)) return false;
+        if (rect.Width < 80 || rect.Height < 60) return false;
+
+        return true;
     }
 
     public bool SyncLinkedTitles()
     {
         bool changed = false;
-        foreach (var zone in ActiveZones)
+        if (AllPresets.Count > 0)
         {
-            string title = string.Empty;
-            if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd))
+            foreach (var preset in AllPresets)
             {
-                title = Win32Native.GetWindowTitle(hwnd);
-                if (string.IsNullOrWhiteSpace(title)) title = "Linked Window";
-            }
+                var linkedSet = new HashSet<IntPtr>();
+                foreach (var zone in preset.Zones)
+                {
+                    string title = string.Empty;
+                    if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd))
+                    {
+                        linkedSet.Add(hwnd);
+                        title = Win32Native.GetWindowTitle(hwnd);
+                        if (string.IsNullOrWhiteSpace(title)) title = "Linked Window";
+                    }
 
-            if (zone.LinkedWindowTitle != title)
+                    if (zone.LinkedWindowTitle != title)
+                    {
+                        zone.LinkedWindowTitle = title;
+                        changed = true;
+                    }
+                }
+
+                if (preset.LinkedWindowCount != linkedSet.Count)
+                {
+                    preset.LinkedWindowCount = linkedSet.Count;
+                    changed = true;
+                }
+            }
+        }
+        else
+        {
+            foreach (var zone in ActiveZones)
             {
-                zone.LinkedWindowTitle = title;
-                changed = true;
+                string title = string.Empty;
+                if (_zoneWindows.TryGetValue(zone.Id, out var hwnd) && Win32Native.IsWindow(hwnd))
+                {
+                    title = Win32Native.GetWindowTitle(hwnd);
+                    if (string.IsNullOrWhiteSpace(title)) title = "Linked Window";
+                }
+
+                if (zone.LinkedWindowTitle != title)
+                {
+                    zone.LinkedWindowTitle = title;
+                    changed = true;
+                }
             }
         }
         return changed;

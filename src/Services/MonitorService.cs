@@ -65,43 +65,45 @@ public static class MonitorService
     public static List<Models.ZoneRect> CreateTemplateForMonitor(int templateIndex, DisplayScreenInfo monitor)
     {
         var wa = monitor.WorkingArea;
-        int x = wa.X, y = wa.Y, w = wa.Width, h = wa.Height, pad = 16;
+        int x = wa.X, y = wa.Y, w = wa.Width, h = wa.Height;
         string dev = monitor.DeviceName;
         var zones = new List<Models.ZoneRect>();
 
         switch (templateIndex)
         {
-            case 1: // 3-Zone Studio
-                zones.Add(new Models.ZoneRect { Name = "Top Left", MonitorDeviceName = dev, X = x + pad, Y = y + pad, Width = (int)(w * 0.44), Height = (int)(h * 0.50) });
-                zones.Add(new Models.ZoneRect { Name = "Bottom Left", MonitorDeviceName = dev, X = x + (int)(w * 0.06), Y = y + (int)(h * 0.54), Width = (int)(w * 0.44), Height = (int)(h * 0.43) });
-                zones.Add(new Models.ZoneRect { Name = "Right Main", MonitorDeviceName = dev, X = x + (int)(w * 0.54), Y = y + (int)(h * 0.11), Width = (int)(w * 0.44), Height = (int)(h * 0.52) });
+            case 1: // 2 Top 1 Bot
+                int topH = (int)Math.Round(h * (512.0 / 1080.0));
+                int botH = h - topH;
+                int topLeftW = w / 2;
+                int topRightW = w - topLeftW;
+                zones.Add(new Models.ZoneRect { Name = "Top Left", MonitorDeviceName = dev, X = x, Y = y, Width = topLeftW, Height = topH });
+                zones.Add(new Models.ZoneRect { Name = "Right Main", MonitorDeviceName = dev, X = x + topLeftW, Y = y, Width = topRightW, Height = topH });
+                zones.Add(new Models.ZoneRect { Name = "Bottom Left", MonitorDeviceName = dev, X = x, Y = y + topH, Width = w, Height = botH });
                 break;
-            case 2: // 2-Column Split
-                int halfW = (w - pad * 3) / 2;
-                zones.Add(new Models.ZoneRect { Name = "Left", MonitorDeviceName = dev, X = x + pad, Y = y + pad, Width = halfW, Height = h - pad * 2 });
-                zones.Add(new Models.ZoneRect { Name = "Right", MonitorDeviceName = dev, X = x + pad * 2 + halfW, Y = y + pad, Width = halfW, Height = h - pad * 2 });
+            case 2: // Fullscreen Window
+                zones.Add(new Models.ZoneRect { Name = "Zone 1", MonitorDeviceName = dev, X = x, Y = y, Width = w, Height = h });
                 break;
-            case 3: // 3-Column Split
-                int colW = (w - pad * 4) / 3;
-                zones.Add(new Models.ZoneRect { Name = "Left", MonitorDeviceName = dev, X = x + pad, Y = y + pad, Width = colW, Height = h - pad * 2 });
-                zones.Add(new Models.ZoneRect { Name = "Center", MonitorDeviceName = dev, X = x + pad * 2 + colW, Y = y + pad, Width = colW, Height = h - pad * 2 });
-                zones.Add(new Models.ZoneRect { Name = "Right", MonitorDeviceName = dev, X = x + pad * 3 + colW * 2, Y = y + pad, Width = colW, Height = h - pad * 2 });
+            case 3: // Folder (2x2 flush)
+                int fwLeft = w / 2;
+                int fwRight = w - fwLeft;
+                int fhTop = h / 2;
+                int fhBot = h - fhTop;
+                zones.Add(new Models.ZoneRect { Name = "Zone 1", MonitorDeviceName = dev, X = x, Y = y, Width = fwLeft, Height = fhTop });
+                zones.Add(new Models.ZoneRect { Name = "Zone 2", MonitorDeviceName = dev, X = x + fwLeft, Y = y, Width = fwRight, Height = fhTop });
+                zones.Add(new Models.ZoneRect { Name = "Zone 3", MonitorDeviceName = dev, X = x + fwLeft, Y = y + fhTop, Width = fwRight, Height = fhBot });
+                zones.Add(new Models.ZoneRect { Name = "Zone 4", MonitorDeviceName = dev, X = x, Y = y + fhTop, Width = fwLeft, Height = fhBot });
                 break;
-            case 4: // 2x2 Grid
-                int gw = (w - pad * 3) / 2;
-                int gh = (h - pad * 3) / 2;
-                zones.Add(new Models.ZoneRect { Name = "Top Left", MonitorDeviceName = dev, X = x + pad, Y = y + pad, Width = gw, Height = gh });
-                zones.Add(new Models.ZoneRect { Name = "Top Right", MonitorDeviceName = dev, X = x + pad * 2 + gw, Y = y + pad, Width = gw, Height = gh });
-                zones.Add(new Models.ZoneRect { Name = "Bottom Left", MonitorDeviceName = dev, X = x + pad, Y = y + pad * 2 + gh, Width = gw, Height = gh });
-                zones.Add(new Models.ZoneRect { Name = "Bottom Right", MonitorDeviceName = dev, X = x + pad * 2 + gw, Y = y + pad * 2 + gh, Width = gw, Height = gh });
+            case 4: // Vertical 2x2 (Left / Right split)
+                int vwLeft = w / 2;
+                int vwRight = w - vwLeft;
+                zones.Add(new Models.ZoneRect { Name = "Zone 1", MonitorDeviceName = dev, X = x, Y = y, Width = vwLeft, Height = h });
+                zones.Add(new Models.ZoneRect { Name = "Zone 2", MonitorDeviceName = dev, X = x + vwLeft, Y = y, Width = vwRight, Height = h });
                 break;
-            case 5: // Main + 2 Side
-                int mainW = (int)((w - pad * 3) * 0.62);
-                int sideW = (w - pad * 3) - mainW;
-                int sideH = (h - pad * 3) / 2;
-                zones.Add(new Models.ZoneRect { Name = "Main Viewport", MonitorDeviceName = dev, X = x + pad, Y = y + pad, Width = mainW, Height = h - pad * 2 });
-                zones.Add(new Models.ZoneRect { Name = "Side Top", MonitorDeviceName = dev, X = x + pad * 2 + mainW, Y = y + pad, Width = sideW, Height = sideH });
-                zones.Add(new Models.ZoneRect { Name = "Side Bottom", MonitorDeviceName = dev, X = x + pad * 2 + mainW, Y = y + pad * 2 + sideH, Width = sideW, Height = sideH });
+            case 5: // Horizontal 2x2 (Top / Bottom split)
+                int hhTop = h / 2;
+                int hhBot = h - hhTop;
+                zones.Add(new Models.ZoneRect { Name = "Zone 1", MonitorDeviceName = dev, X = x, Y = y, Width = w, Height = hhTop });
+                zones.Add(new Models.ZoneRect { Name = "Zone 2", MonitorDeviceName = dev, X = x, Y = y + hhTop, Width = w, Height = hhBot });
                 break;
         }
 

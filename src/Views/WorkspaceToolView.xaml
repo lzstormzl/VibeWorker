@@ -26,40 +26,49 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0">
-                        <Border Width="3" Height="26" Background="#48D4DF" CornerRadius="1" Margin="0,0,10,0"/>
-                        <StackPanel>
-                            <TextBlock Text="WORKSPACE ZONES"
-                                       FontSize="14"
-                                       FontWeight="Bold"
-                                       Foreground="#F2F2F2"/>
-                            <TextBlock Text="Drag windows into placeholder zones to snap. Alt+Tab to any zoned window to bring the whole group up together."
-                                       FontSize="11.5"
-                                       Foreground="#8E8E8E"
-                                       TextTrimming="CharacterEllipsis"
-                                       Margin="0,2,0,0"/>
-                        </StackPanel>
+                        <Border Width="3" Height="18" Background="#48D4DF" CornerRadius="1" Margin="0,0,10,0"/>
+                        <TextBlock Text="WORKSPACE ZONES"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="#F2F2F2"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
 
-                    <Border Grid.Column="1"
-                            Background="#242424"
-                            BorderBrush="#363636"
-                            BorderThickness="1"
-                            CornerRadius="3"
-                            Padding="12,6"
-                            VerticalAlignment="Center">
-                        <CheckBox x:Name="EnableSnapCheck"
-                                  Content="Snapping Active"
-                                  Foreground="#EFEFEF"
-                                  FontWeight="SemiBold"
-                                  FontSize="12.5"
-                                  Checked="SettingsChanged"
-                                  Unchecked="SettingsChanged"/>
-                    </Border>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="SnapCheckContainer"
+                                Background="#242424"
+                                BorderBrush="#363636"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="11,6"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center">
+                            <CheckBox x:Name="EnableSnapCheck"
+                                      Content="Snapping Active"
+                                      Foreground="#EFEFEF"
+                                      FontWeight="SemiBold"
+                                      FontSize="12"
+                                      Checked="SettingsChanged"
+                                      Unchecked="SettingsChanged"/>
+                        </Border>
+
+                        <Button x:Name="WorkspaceMasterToggleBtn"
+                                Content="●  Workspace: ON"
+                                Click="WorkspaceMasterToggle_Click"
+                                Style="{StaticResource SuccessButton}"
+                                Padding="13,6"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                VerticalAlignment="Center"
+                                ToolTip="Master ON/OFF switch for the entire Workspace Zones tool (snapping, Alt+Tab group, pinned zones &amp; floating overlay buttons)"/>
+                    </StackPanel>
                 </Grid>
 
                 <!-- Divider -->
                 <Border Height="1" Background="#282828" Margin="0,10,0,10"/>
 
+                <!-- Sub-controls container (dimmed & disabled when Workspace Zones master switch is OFF) -->
+                <StackPanel x:Name="WorkspaceSubControlsPanel">
                 <!-- Row 2: Trigger Mode | Opacity | Alt+Tab Group Raise | Preview -->
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -87,7 +96,7 @@
                         <Border Width="1" Height="18" Background="#323232" Margin="14,2"/>
 
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
-                            <TextBlock Text="Opacity:"
+                            <TextBlock Text="Zone Opacity:"
                                        Foreground="#9E9E9E"
                                        FontSize="12"
                                        VerticalAlignment="Center"
@@ -139,8 +148,69 @@
                             Style="{StaticResource SecondaryButton}"
                             Padding="11,5"
                             FontSize="12"
-                            VerticalAlignment="Center"/>
+                            VerticalAlignment="Center"
+                            ToolTip="Show zone overlay on screen for 2 seconds"/>
                 </Grid>
+
+                <!-- Divider -->
+                <Border Height="1" Background="#282828" Margin="0,9,0,9"/>
+
+                <!-- Row 3: Floating Screen Overlay Button -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                        <CheckBox x:Name="OverlayButtonEnableCheck"
+                                  Content="Screen Overlay Buttons"
+                                  IsChecked="True"
+                                  Foreground="#E6E6E6"
+                                  FontSize="12"
+                                  FontWeight="SemiBold"
+                                  VerticalAlignment="Center"
+                                  Margin="0,2,0,2"
+                                  ToolTip="Master switch for floating per-layout overlay buttons. Toggle individual layouts ON/OFF in Saved Layouts to switch between multiple layouts on the same screen."
+                                  Checked="OverlayButtonSettingsChanged"
+                                  Unchecked="OverlayButtonSettingsChanged"/>
+
+                        <Border Width="1" Height="18" Background="#323232" Margin="14,2"/>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
+                            <TextBlock Text="Button Opacity:"
+                                       Foreground="#9E9E9E"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"/>
+                            <Slider x:Name="OverlayButtonOpacitySlider"
+                                    Width="104"
+                                    Minimum="0.10"
+                                    Maximum="1.0"
+                                    TickFrequency="0.05"
+                                    VerticalAlignment="Center"
+                                    ValueChanged="OverlayButtonOpacitySlider_ValueChanged"/>
+                            <TextBlock x:Name="OverlayButtonOpacityText"
+                                       Text="60%"
+                                       Foreground="#C8C8C8"
+                                       FontSize="11.5"
+                                       Width="36"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </WrapPanel>
+
+                    <Button x:Name="ResetOverlayPosBtn"
+                            Grid.Column="1"
+                            Content="Reset Positions"
+                            Click="ResetOverlayButtonPositions_Click"
+                            Style="{StaticResource SecondaryButton}"
+                            Padding="11,5"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            ToolTip="Reset all floating layout overlay buttons back to their default positions"/>
+                </Grid>
+                </StackPanel>
             </StackPanel>
         </Border>
 
@@ -158,23 +228,25 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                    <TextBlock Text="TARGET SCREEN"
+                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="TARGET SCREEN"
                                FontSize="10.5"
                                FontWeight="Bold"
                                Foreground="#8E8E8E"
                                VerticalAlignment="Center"
                                Margin="0,0,12,0"/>
 
-                    <WrapPanel x:Name="MonitorButtonsPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
-
-                    <Button Content="↻"
-                            ToolTip="Refresh connected displays"
-                            Click="RefreshMonitors_Click"
-                            Style="{StaticResource SecondaryButton}"
-                            Padding="8,4"
-                            Margin="6,0,0,0"/>
-                </StackPanel>
+                    <WrapPanel x:Name="MonitorButtonsPanel"
+                               Grid.Column="1"
+                               Orientation="Horizontal"
+                               VerticalAlignment="Center"/>
+                </Grid>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="SwapScreensBtn"
@@ -188,23 +260,15 @@
                     <ComboBox x:Name="QuickTemplateCombo"
                               Width="158"
                               VerticalAlignment="Center"
-                              Margin="0,0,10,0"
                               SelectionChanged="QuickTemplateCombo_SelectionChanged"
                               ToolTip="Apply a quick layout template to the selected screen">
                         <ComboBoxItem Content="Apply Template..." IsSelected="True"/>
-                        <ComboBoxItem Content="3-Zone Studio"/>
-                        <ComboBoxItem Content="2-Column Split"/>
-                        <ComboBoxItem Content="3-Column Split"/>
-                        <ComboBoxItem Content="2×2 Grid"/>
-                        <ComboBoxItem Content="Main + 2 Side"/>
+                        <ComboBoxItem Content="2 Top 1 Bot"/>
+                        <ComboBoxItem Content="Fullscreen Window"/>
+                        <ComboBoxItem Content="Folder"/>
+                        <ComboBoxItem Content="Vertical 2x2"/>
+                        <ComboBoxItem Content="Horizontal 2x2"/>
                     </ComboBox>
-
-                    <Button x:Name="EditOnScreenBtn"
-                            Content="✎  Edit Zones on Screen 1"
-                            Click="EditZonesOnScreen_Click"
-                            Style="{StaticResource PrimaryButton}"
-                            Padding="14,6"
-                            FontWeight="SemiBold"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -212,7 +276,7 @@
         <!-- Main Body: Presets Outliner Left + Interactive Screen Map & Zone Details Right -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="244"/>
+                <ColumnDefinition Width="264"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
@@ -244,7 +308,7 @@
                             <Button Grid.Column="1"
                                     Content="+ New"
                                     Click="NewPreset_Click"
-                                    Style="{StaticResource PrimaryButton}"
+                                    Style="{StaticResource OutlinePrimaryButton}"
                                     Padding="10,4"
                                     FontSize="11.5"/>
                         </Grid>
@@ -254,27 +318,38 @@
                             Background="#1F1F1F"
                             BorderBrush="#2E2E2E"
                             BorderThickness="0,1,0,0"
-                            Padding="8,7">
-                        <UniformGrid Columns="3">
-                            <Button Content="Rename"
-                                    Click="RenamePreset_Click"
-                                    Style="{StaticResource SecondaryButton}"
-                                    Padding="6,4"
-                                    FontSize="11"
-                                    Margin="0,0,4,0"/>
-                            <Button Content="Clone"
-                                    Click="DuplicatePreset_Click"
-                                    Style="{StaticResource SecondaryButton}"
-                                    Padding="6,4"
-                                    FontSize="11"
-                                    Margin="2,0,2,0"/>
-                            <Button Content="Delete"
-                                    Click="DeletePreset_Click"
-                                    Style="{StaticResource DangerButton}"
-                                    Padding="6,4"
-                                    FontSize="11"
-                                    Margin="4,0,0,0"/>
-                        </UniformGrid>
+                            Padding="8,8">
+                        <StackPanel>
+                            <Button x:Name="EditOnScreenBtn"
+                                    Content="✎  Edit Zones on Screen 1"
+                                    Click="EditZonesOnScreen_Click"
+                                    Style="{StaticResource OutlinePrimaryButton}"
+                                    Padding="10,6"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Margin="0,0,0,7"
+                                    ToolTip="Open the visual full-screen Zone Editor for the selected screen"/>
+                            <UniformGrid Columns="3">
+                                <Button Content="Rename"
+                                        Click="RenamePreset_Click"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="6,4"
+                                        FontSize="11"
+                                        Margin="0,0,4,0"/>
+                                <Button Content="Clone"
+                                        Click="DuplicatePreset_Click"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="6,4"
+                                        FontSize="11"
+                                        Margin="2,0,2,0"/>
+                                <Button Content="Delete"
+                                        Click="DeletePreset_Click"
+                                        Style="{StaticResource DangerButton}"
+                                        Padding="6,4"
+                                        FontSize="11"
+                                        Margin="4,0,0,0"/>
+                            </UniformGrid>
+                        </StackPanel>
                     </Border>
 
                     <ListBox x:Name="PresetsListBox"
@@ -306,36 +381,88 @@
                                                        FontSize="13"
                                                        FontWeight="Medium"
                                                        TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Foreground="#808080" FontSize="11" Margin="0,1,0,0">
-                                                <Run Text="{Binding Zones.Count, Mode=OneWay}"/>
-                                                <Run Text=" zone(s) total"/>
+                                            <TextBlock Text="{Binding LayoutSubtitle}"
+                                                       FontSize="11"
+                                                       Margin="0,1,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#7A7A7A"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasLinkedWindows}" Value="True">
+                                                                <Setter Property="Foreground" Value="#68B89A"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
                                             </TextBlock>
                                         </StackPanel>
-                                        <Border Grid.Column="1"
-                                                Width="26"
-                                                Height="26"
-                                                Background="#122D31"
-                                                BorderBrush="#48D4DF"
-                                                BorderThickness="1"
-                                                CornerRadius="13"
-                                                VerticalAlignment="Center"
-                                                ToolTip="This layout has pinned zone(s) Always-on-Top">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsPinnedLayout}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <TextBlock Text="📌"
-                                                       Foreground="#7CEAF2"
-                                                       FontSize="12"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center"/>
-                                        </Border>
+                                        <StackPanel x:Name="PresetActionsPanel"
+                                                    Grid.Column="1"
+                                                    Orientation="Horizontal"
+                                                    VerticalAlignment="Center">
+                                            <Border Width="24"
+                                                    Height="24"
+                                                    Background="#122D31"
+                                                    BorderBrush="#48D4DF"
+                                                    BorderThickness="1"
+                                                    CornerRadius="12"
+                                                    Margin="0,0,5,0"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip="This layout has pinned zone(s) Always-on-Top">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPinnedLayout}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="📌"
+                                                           Foreground="#7CEAF2"
+                                                           FontSize="11"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+
+                                            <Button Tag="{Binding}"
+                                                    IsEnabled="{Binding HasLinkedWindows}"
+                                                    ToolTipService.ShowOnDisabled="True"
+                                                    Click="TogglePresetOverlayButton_Click"
+                                                    Padding="7,3"
+                                                    FontSize="10.5"
+                                                    FontWeight="SemiBold"
+                                                    VerticalAlignment="Center">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                        <Setter Property="Content" Value="Off"/>
+                                                        <Setter Property="Foreground" Value="#8A8A8A"/>
+                                                        <Setter Property="Background" Value="#202020"/>
+                                                        <Setter Property="BorderBrush" Value="#363636"/>
+                                                        <Setter Property="Cursor" Value="Hand"/>
+                                                        <Setter Property="ToolTip" Value="Activate or deactivate the floating overlay button for this layout"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowOverlayButton}" Value="True">
+                                                                <Setter Property="Content" Value="● ON"/>
+                                                                <Setter Property="Foreground" Value="#7CEAF2"/>
+                                                                <Setter Property="Background" Value="#122D31"/>
+                                                                <Setter Property="BorderBrush" Value="#48D4DF"/>
+                                                            </DataTrigger>
+                                                            <Trigger Property="IsEnabled" Value="False">
+                                                                <Setter Property="Content" Value="Off"/>
+                                                                <Setter Property="Foreground" Value="#505050"/>
+                                                                <Setter Property="Background" Value="#171717"/>
+                                                                <Setter Property="BorderBrush" Value="#292929"/>
+                                                                <Setter Property="Opacity" Value="0.65"/>
+                                                                <Setter Property="Cursor" Value="Arrow"/>
+                                                                <Setter Property="ToolTip" Value="Link at least 1 window to this layout before activating its overlay button"/>
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
                                     </Grid>
                                 </Grid>
                             </DataTemplate>
@@ -434,7 +561,7 @@
                                             ToolTip="Pin all zones in this layout Always-on-Top (only 1 layout can be pinned at a time)"/>
                                     <Button Content="▲ Bring Group to Front"
                                             Click="BringGroupToFront_Click"
-                                            Style="{StaticResource SuccessButton}"
+                                            Style="{StaticResource OutlineSuccessButton}"
                                             Padding="10,4"
                                             FontSize="11.5"
                                             Margin="0,0,6,0"

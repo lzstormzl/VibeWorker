@@ -192,7 +192,7 @@
                                 <Button Grid.Column="1"
                                         Content="+ New List"
                                         Click="NewList_Click"
-                                        Style="{StaticResource PrimaryButton}"
+                                        Style="{StaticResource OutlinePrimaryButton}"
                                         Padding="10,4"
                                         FontSize="11.5"/>
                             </Grid>
@@ -333,12 +333,12 @@
 
                                 <Button Content="🎮 Suggest Steam Games"
                                         Click="SuggestSteam_Click"
-                                        Style="{StaticResource PrimaryButton}"
+                                        Style="{StaticResource OutlinePrimaryButton}"
                                         Padding="11,4"
                                         Margin="0,2,6,2"/>
                                 <Button Content="📦 Suggest Installed Apps"
                                         Click="SuggestApps_Click"
-                                        Style="{StaticResource PrimaryButton}"
+                                        Style="{StaticResource OutlinePrimaryButton}"
                                         Padding="11,4"
                                         Margin="0,2,6,2"/>
 

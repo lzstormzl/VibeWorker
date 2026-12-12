@@ -75,6 +75,22 @@ public class DataService
 
     private static void EnsureDefaults(AppData data)
     {
+        data.WorkspaceSettings ??= new WorkspaceSettings();
+        data.AppOverlayButton ??= new AppOverlayButtonSettings();
+        data.AppOverlayButton.Opacity = Math.Clamp(data.AppOverlayButton.Opacity, 0.10, 1.0);
+        data.WorkspaceSettings.OverlayOpacity = Math.Clamp(data.WorkspaceSettings.OverlayOpacity, 0.15, 0.92);
+        data.WorkspaceSettings.ScreenOverlayButtonOpacity = Math.Clamp(data.WorkspaceSettings.ScreenOverlayButtonOpacity, 0.10, 1.0);
+        if (data.WorkspaceSettings.ScreenOverlayButtonPositions == null)
+        {
+            data.WorkspaceSettings.ScreenOverlayButtonPositions = new Dictionary<string, OverlayButtonPosition>(StringComparer.OrdinalIgnoreCase);
+        }
+        else if (data.WorkspaceSettings.ScreenOverlayButtonPositions.Comparer != StringComparer.OrdinalIgnoreCase)
+        {
+            data.WorkspaceSettings.ScreenOverlayButtonPositions = new Dictionary<string, OverlayButtonPosition>(
+                data.WorkspaceSettings.ScreenOverlayButtonPositions,
+                StringComparer.OrdinalIgnoreCase);
+        }
+
         if (data.ZonePresets.Count == 0)
         {
             foreach (var preset in CreateDefaultPresets())
@@ -85,6 +101,52 @@ public class DataService
             !data.ZonePresets.Any(p => p.Id == data.WorkspaceSettings.ActivePresetId))
         {
             data.WorkspaceSettings.ActivePresetId = data.ZonePresets[0].Id;
+        }
+
+        if (!data.WorkspaceSettings.PerLayoutOverlayMigrated)
+        {
+            if (!data.ZonePresets.Any(p => p.ShowOverlayButton))
+            {
+                var activePreset = data.ZonePresets.FirstOrDefault(p => p.Id == data.WorkspaceSettings.ActivePresetId)
+                                   ?? data.ZonePresets.FirstOrDefault();
+                if (activePreset != null)
+                    activePreset.ShowOverlayButton = true;
+            }
+            data.WorkspaceSettings.PerLayoutOverlayMigrated = true;
+        }
+
+        // One-time cleanup: migrate any legacy per-monitor position keys (without '|') to composite preset|monitor keys
+        // so switching active presets NEVER causes another layout's overlay button to jump/teleport.
+        var legacyPosKeys = data.WorkspaceSettings.ScreenOverlayButtonPositions.Keys
+            .Where(k => !k.Contains('|'))
+            .ToList();
+        if (legacyPosKeys.Count > 0)
+        {
+            string? activeId = data.WorkspaceSettings.ActivePresetId;
+            foreach (var oldKey in legacyPosKeys)
+            {
+                var pos = data.WorkspaceSettings.ScreenOverlayButtonPositions[oldKey];
+                string? targetPresetId = null;
+
+                if (!string.IsNullOrEmpty(activeId) &&
+                    !data.WorkspaceSettings.ScreenOverlayButtonPositions.ContainsKey($"{activeId}|{oldKey}"))
+                {
+                    targetPresetId = activeId;
+                }
+                else
+                {
+                    var unmapped = data.ZonePresets.FirstOrDefault(p =>
+                        p.ShowOverlayButton &&
+                        !data.WorkspaceSettings.ScreenOverlayButtonPositions.ContainsKey($"{p.Id}|{oldKey}"));
+                    targetPresetId = unmapped?.Id;
+                }
+
+                if (!string.IsNullOrEmpty(targetPresetId))
+                {
+                    data.WorkspaceSettings.ScreenOverlayButtonPositions[$"{targetPresetId}|{oldKey}"] = pos;
+                }
+                data.WorkspaceSettings.ScreenOverlayButtonPositions.Remove(oldKey);
+            }
         }
 
         // Enforce single global pin invariant: only zones inside PinnedPresetId can be pinned
@@ -281,19 +343,27 @@ public class DataService
                           WorkingArea = new System.Drawing.Rectangle(0, 0, 1920, 1040)
                       };
 
-        var studio = new ZoneLayoutPreset { Name = "3-Zone Studio" };
+        var top2Bot1 = new ZoneLayoutPreset { Name = "2 Top 1 Bot" };
         foreach (var z in MonitorService.CreateTemplateForMonitor(1, primary))
-            studio.Zones.Add(z);
+            top2Bot1.Zones.Add(z);
 
-        var split2 = new ZoneLayoutPreset { Name = "2-Column Split" };
+        var fullscreen = new ZoneLayoutPreset { Name = "Fullscreen Window" };
         foreach (var z in MonitorService.CreateTemplateForMonitor(2, primary))
-            split2.Zones.Add(z);
+            fullscreen.Zones.Add(z);
 
-        var dev3 = new ZoneLayoutPreset { Name = "Main + 2 Side" };
+        var folder = new ZoneLayoutPreset { Name = "Folder" };
+        foreach (var z in MonitorService.CreateTemplateForMonitor(3, primary))
+            folder.Zones.Add(z);
+
+        var vert = new ZoneLayoutPreset { Name = "Vertical 2x2" };
+        foreach (var z in MonitorService.CreateTemplateForMonitor(4, primary))
+            vert.Zones.Add(z);
+
+        var horiz = new ZoneLayoutPreset { Name = "Horizontal 2x2" };
         foreach (var z in MonitorService.CreateTemplateForMonitor(5, primary))
-            dev3.Zones.Add(z);
+            horiz.Zones.Add(z);
 
-        return new List<ZoneLayoutPreset> { studio, split2, dev3 };
+        return new List<ZoneLayoutPreset> { top2Bot1, fullscreen, folder, vert, horiz };
     }
 
     private static List<QuickList> CreateDefaultLists()

@@ -18,7 +18,12 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
     private AppData _data = null!;
     private WindowSnapService _snapService = null!;
     private MultiMonitorOverlayManager _overlayManager = null!;
+    private WorkzoneOverlayButtonManager _overlayButtonManager = null!;
     private Action _saveCallback = null!;
+    private Action _restoreMainWindowCallback = null!;
+    private Action<bool>? _workspaceStateChangedCallback;
+    private bool _overlayButtonEventsWired;
+    public bool OverlayButtonsReady { get; set; }
 
     private const string DragPresetFormat = "VibeWorkersZonePreset";
     private const string DragZoneFormat = "VibeWorkersZoneRect";
@@ -35,18 +40,43 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
     private WpfPoint _zoneDragStart;
     private ZoneRect? _pendingDragZone;
     private bool _isDraggingZone;
+    private DispatcherTimer? _previewTimer;
 
     public WorkspaceToolView()
     {
         InitializeComponent();
     }
 
-    public void Initialize(AppData data, WindowSnapService snapService, MultiMonitorOverlayManager overlayManager, Action saveCallback)
+    public void Initialize(
+        AppData data,
+        WindowSnapService snapService,
+        MultiMonitorOverlayManager overlayManager,
+        WorkzoneOverlayButtonManager overlayButtonManager,
+        Action saveCallback,
+        Action restoreMainWindowCallback,
+        Action<bool>? workspaceStateChangedCallback = null)
     {
         _data = data;
         _snapService = snapService;
         _overlayManager = overlayManager;
+        _overlayButtonManager = overlayButtonManager;
         _saveCallback = saveCallback;
+        _restoreMainWindowCallback = restoreMainWindowCallback;
+        _workspaceStateChangedCallback = workspaceStateChangedCallback;
+
+        if (!_overlayButtonEventsWired)
+        {
+            _overlayButtonEventsWired = true;
+            _overlayButtonManager.TogglePresetOnMonitorRequested += OnOverlayButtonToggleRequested;
+            _overlayButtonManager.ButtonPositionChanged += OnOverlayButtonPositionChanged;
+            _overlayButtonManager.OpacityPresetSelected += OnOverlayButtonOpacityPresetSelected;
+            _overlayButtonManager.DeactivatePresetRequested += OnDeactivatePresetOverlayButton;
+            _overlayButtonManager.HideAllButtonsRequested += () => SetOverlayButtonEnabled(false);
+            _overlayButtonManager.OpenMainWindowRequested += () => _restoreMainWindowCallback?.Invoke();
+            _overlayButtonManager.TogglePinPresetRequested += OnTogglePinPresetFromOverlay;
+            _overlayButtonManager.DetectWindowsForPresetRequested += OnDetectWindowsForPresetFromOverlay;
+            _overlayButtonManager.ResetButtonPositionRequested += OnResetSingleButtonOverlayPosition;
+        }
 
         _monitors = MonitorService.GetMonitors();
         _selectedMonitor = _monitors.FirstOrDefault(m => m.IsPrimary) ?? _monitors.FirstOrDefault();
@@ -60,6 +90,13 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         GroupScopeCombo.SelectedIndex = (int)_data.WorkspaceSettings.GroupScope;
         GroupScopeCombo.IsEnabled = _data.WorkspaceSettings.GroupRaiseOnFocus;
 
+        double btnOpacity = Math.Clamp(_data.WorkspaceSettings.ScreenOverlayButtonOpacity, 0.10, 1.0);
+        OverlayButtonEnableCheck.IsChecked = _data.WorkspaceSettings.ScreenOverlayButtonEnabled;
+        OverlayButtonOpacitySlider.Value = btnOpacity;
+        OverlayButtonOpacityText.Text = $"{(int)Math.Round(btnOpacity * 100)}%";
+        OverlayButtonOpacitySlider.IsEnabled = _data.WorkspaceSettings.ScreenOverlayButtonEnabled;
+        ResetOverlayPosBtn.IsEnabled = _data.WorkspaceSettings.ScreenOverlayButtonEnabled;
+
         PresetsListBox.ItemsSource = _data.ZonePresets;
         var active = _data.ZonePresets.FirstOrDefault(p => p.Id == _data.WorkspaceSettings.ActivePresetId)
                      ?? _data.ZonePresets.FirstOrDefault();
@@ -69,6 +106,114 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         RebuildMonitorButtons();
         ApplyActivePreset();
         _snapService.DetectWindowsInZones(false);
+        foreach (var p in _data.ZonePresets)
+        {
+            if (!ReferenceEquals(p, SelectedPreset))
+                _snapService.DetectWindowsInZones(false, p.Zones);
+        }
+        _snapService.SyncLinkedTitles();
+        _snapService.SetWorkspaceActive(_data.WorkspaceSettings.WorkspaceEnabled, announceStatus: false);
+        UpdateMasterToggleUI();
+        RefreshOverlayButtons();
+    }
+
+    public void SetWorkspaceEnabled(bool enabled, bool announceStatus = true)
+    {
+        if (_data == null) return;
+        _data.WorkspaceSettings.WorkspaceEnabled = enabled;
+        _snapService.SetWorkspaceActive(enabled, announceStatus);
+        UpdateMasterToggleUI();
+        RefreshOverlayButtons();
+        _saveCallback();
+    }
+
+    private void WorkspaceMasterToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_data == null) return;
+        SetWorkspaceEnabled(!_data.WorkspaceSettings.WorkspaceEnabled, announceStatus: true);
+    }
+
+    private void UpdateMasterToggleUI()
+    {
+        if (_data == null || WorkspaceMasterToggleBtn == null) return;
+        bool active = _data.WorkspaceSettings.WorkspaceEnabled;
+
+        if (active)
+        {
+            WorkspaceMasterToggleBtn.Content = "●  Workspace: ON";
+            WorkspaceMasterToggleBtn.Style = (Style)FindResource("SuccessButton");
+        }
+        else
+        {
+            WorkspaceMasterToggleBtn.Content = "○  Workspace: OFF";
+            WorkspaceMasterToggleBtn.Style = (Style)FindResource("SecondaryButton");
+        }
+
+        SnapCheckContainer.IsEnabled = active;
+        SnapCheckContainer.Opacity = active ? 1.0 : 0.45;
+        WorkspaceSubControlsPanel.IsEnabled = active;
+        WorkspaceSubControlsPanel.Opacity = active ? 1.0 : 0.45;
+
+        _workspaceStateChangedCallback?.Invoke(active);
+    }
+
+    public void SetSnapEnabled(bool enabled)
+    {
+        if (_data == null) return;
+        _data.WorkspaceSettings.SnapEnabled = enabled;
+        _isInitializing = true;
+        EnableSnapCheck.IsChecked = enabled;
+        _isInitializing = false;
+        ApplyActivePreset();
+    }
+
+    public void SetOverlayButtonEnabled(bool enabled)
+    {
+        if (_data == null) return;
+        _data.WorkspaceSettings.ScreenOverlayButtonEnabled = enabled;
+        _isInitializing = true;
+        OverlayButtonEnableCheck.IsChecked = enabled;
+        _isInitializing = false;
+        OverlayButtonOpacitySlider.IsEnabled = enabled;
+        ResetOverlayPosBtn.IsEnabled = enabled;
+        RefreshOverlayButtons();
+        _saveCallback();
+    }
+
+    public void RefreshOverlayButtons()
+    {
+        if (!OverlayButtonsReady || _data == null || _overlayButtonManager == null || _snapService == null)
+            return;
+
+        bool workspaceActive = _data.WorkspaceSettings.WorkspaceEnabled;
+
+        // Enforce rule: any layout with 0 linked windows cannot keep its overlay button active (while Workspace is ON)
+        if (workspaceActive)
+        {
+            bool deactivatedAny = false;
+            foreach (var p in _data.ZonePresets)
+            {
+                if (p.ShowOverlayButton && !p.HasLinkedWindows)
+                {
+                    p.ShowOverlayButton = false;
+                    deactivatedAny = true;
+                }
+            }
+            if (deactivatedAny)
+            {
+                _saveCallback();
+            }
+        }
+
+        _overlayButtonManager.UpdateState(
+            workspaceActive && _data.WorkspaceSettings.ScreenOverlayButtonEnabled,
+            _data.WorkspaceSettings.ScreenOverlayButtonOpacity,
+            SelectedPreset?.Id,
+            _data.ZonePresets,
+            _data.WorkspaceSettings.ScreenOverlayButtonPositions,
+            _snapService.GetLinkedWindowCountForPresetOnMonitor,
+            _snapService.IsPresetRaisedOnMonitor,
+            (monDev, mons) => OverlayButtonLayoutDefaults.IsAppOverlayReservingBottomSlotOnMonitor(_data, monDev, mons));
     }
 
     public ZoneLayoutPreset? SelectedPreset => PresetsListBox.SelectedItem as ZoneLayoutPreset;
@@ -90,6 +235,9 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
     private void PresetRow_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _pendingDragPreset = null;
+        if (IsInsideNamedElement(e.OriginalSource as DependencyObject, "PresetActionsPanel"))
+            return;
+
         if (sender is FrameworkElement fe && fe.DataContext is ZoneLayoutPreset preset)
         {
             _presetDragStart = e.GetPosition(null);
@@ -183,6 +331,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         {
             _data.ZonePresets.Move(oldIndex, newIndex);
             PresetsListBox.SelectedItem = sourcePreset;
+            RefreshOverlayButtons();
             _saveCallback();
         }
     }
@@ -342,10 +491,10 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
 
             var btn = new System.Windows.Controls.Button
             {
-                Content = $"{mon.ShortLabel}  •  {mon.ResolutionLabel}  ({zoneCount})",
+                Content = $"{mon.ShortLabel} ({zoneCount})",
                 Style = (Style)FindResource(isSelected ? "PrimaryButton" : "SecondaryButton"),
                 Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 2, 6, 2),
                 FontSize = 11.5,
                 FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
                 ToolTip = $"Click to select {mon.FullLabel}"
@@ -364,13 +513,25 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
                 Content = $"All ({_monitors.Count})",
                 Style = (Style)FindResource(allSel ? "PrimaryButton" : "SecondaryButton"),
                 Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 0, 4, 0),
+                Margin = new Thickness(0, 2, 6, 2),
                 FontSize = 11.5,
                 FontWeight = allSel ? FontWeights.SemiBold : FontWeights.Normal
             };
             allBtn.Click += (_, _) => SelectMonitor(null);
             MonitorButtonsPanel.Children.Add(allBtn);
         }
+
+        var refreshBtn = new System.Windows.Controls.Button
+        {
+            Content = "↻",
+            ToolTip = "Refresh connected displays",
+            Style = (Style)FindResource("SecondaryButton"),
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(0, 2, 0, 2),
+            FontSize = 11.5
+        };
+        refreshBtn.Click += RefreshMonitors_Click;
+        MonitorButtonsPanel.Children.Add(refreshBtn);
 
         EditOnScreenBtn.Content = _selectedMonitor != null
             ? $"✎  Edit Zones on Screen {_selectedMonitor.DisplayNumber}"
@@ -392,6 +553,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         string? prevDevice = _selectedMonitor?.DeviceName;
         _monitors = MonitorService.GetMonitors();
         _overlayManager.RebuildMonitors();
+        _overlayButtonManager.RebuildMonitors();
 
         _selectedMonitor = prevDevice != null
             ? _monitors.FirstOrDefault(m => string.Equals(m.DeviceName, prevDevice, StringComparison.OrdinalIgnoreCase))
@@ -487,6 +649,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         _snapService.GroupRaiseOnFocus = _data.WorkspaceSettings.GroupRaiseOnFocus;
         _snapService.GroupScope = _data.WorkspaceSettings.GroupScope;
         _snapService.AllPresets = _data.ZonePresets;
+        _snapService.ActivePresetId = preset.Id;
         _snapService.PinnedPresetId = _data.WorkspaceSettings.PinnedPresetId;
         _snapService.ActiveZones = preset.Zones;
         _snapService.SyncLinkedTitles();
@@ -496,6 +659,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
 
         _overlayManager.UpdateZones(preset.Zones, _data.WorkspaceSettings.OverlayOpacity);
         _snapService.RefreshOverlayVisibility();
+        RefreshOverlayButtons();
 
         RebuildMonitorButtons();
         RefreshZoneList();
@@ -644,6 +808,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         _snapService.PinnedPresetId = _data.WorkspaceSettings.PinnedPresetId;
         _snapService.ReconcilePinnedWindows(announceStatus: true);
         UpdatePinUIState();
+        RefreshOverlayButtons();
         RenderMiniPreview();
         _saveCallback();
     }
@@ -683,6 +848,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
             _snapService.PinnedPresetId = _data.WorkspaceSettings.PinnedPresetId;
             _snapService.ReconcilePinnedWindows(announceStatus: true);
             UpdatePinUIState();
+            RefreshOverlayButtons();
             RenderMiniPreview();
             _saveCallback();
         }
@@ -804,6 +970,163 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         _saveCallback();
     }
 
+    private void OverlayButtonSettingsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        bool on = OverlayButtonEnableCheck.IsChecked == true;
+        _data.WorkspaceSettings.ScreenOverlayButtonEnabled = on;
+        OverlayButtonOpacitySlider.IsEnabled = on;
+        ResetOverlayPosBtn.IsEnabled = on;
+        RefreshOverlayButtons();
+        _saveCallback();
+    }
+
+    private void OverlayButtonOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayButtonOpacityText != null)
+            OverlayButtonOpacityText.Text = $"{(int)Math.Round(OverlayButtonOpacitySlider.Value * 100)}%";
+        if (_isInitializing) return;
+
+        double val = Math.Clamp(OverlayButtonOpacitySlider.Value, 0.10, 1.0);
+        _data.WorkspaceSettings.ScreenOverlayButtonOpacity = val;
+        _overlayButtonManager?.SetOpacity(val);
+        _saveCallback();
+    }
+
+    private void ResetOverlayButtonPositions_Click(object sender, RoutedEventArgs e)
+    {
+        _data.WorkspaceSettings.ScreenOverlayButtonPositions.Clear();
+        RefreshOverlayButtons();
+        _saveCallback();
+    }
+
+    private void TogglePresetOverlayButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is ZoneLayoutPreset preset)
+        {
+            if (!preset.ShowOverlayButton)
+            {
+                // Cannot activate overlay button for a layout that isn't linked to any open window
+                if (!preset.HasLinkedWindows)
+                {
+                    _snapService.DetectWindowsInZones(false, preset.Zones);
+                }
+
+                if (!preset.HasLinkedWindows)
+                {
+                    preset.ShowOverlayButton = false;
+                    return;
+                }
+            }
+
+            preset.ShowOverlayButton = !preset.ShowOverlayButton;
+
+            // If user activates a layout's button while master toggle is off, turn master toggle on too
+            if (preset.ShowOverlayButton && !_data.WorkspaceSettings.ScreenOverlayButtonEnabled)
+            {
+                _data.WorkspaceSettings.ScreenOverlayButtonEnabled = true;
+                _isInitializing = true;
+                OverlayButtonEnableCheck.IsChecked = true;
+                _isInitializing = false;
+                OverlayButtonOpacitySlider.IsEnabled = true;
+                ResetOverlayPosBtn.IsEnabled = true;
+            }
+
+            RefreshOverlayButtons();
+            _saveCallback();
+        }
+    }
+
+    private void OnOverlayButtonToggleRequested(string presetId, string monitorDeviceName)
+    {
+        var preset = _data.ZonePresets.FirstOrDefault(p =>
+            string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase));
+        if (preset == null) return;
+
+        if (_snapService.IsPresetRaisedOnMonitor(preset.Id, monitorDeviceName))
+        {
+            _snapService.SendPresetWindowsToBack(preset, monitorDeviceName);
+            _overlayButtonManager.EnsureAllTopMost();
+            RefreshOverlayButtons();
+            return;
+        }
+
+        // Switch active layout in VibeWorkers to this layout so snapping & Alt+Tab follow the switched layout
+        if (!string.Equals(SelectedPreset?.Id, preset.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            PresetsListBox.SelectedItem = preset;
+        }
+
+        int raised = _snapService.BringPresetWindowsToFront(preset, monitorDeviceName);
+        if (raised == 0)
+        {
+            if (preset.Zones.Count > 0)
+            {
+                StartOverlayPreview(preset.Zones, monitorDeviceName, TimeSpan.FromSeconds(2.0));
+            }
+        }
+        else
+        {
+            _overlayButtonManager.EnsureAllTopMost();
+        }
+        RefreshOverlayButtons();
+    }
+
+    private void OnOverlayButtonPositionChanged(string presetId, string monitorDeviceName, OverlayButtonPosition pos)
+    {
+        string key = WorkzoneOverlayButtonManager.MakePositionKey(presetId, monitorDeviceName);
+        _data.WorkspaceSettings.ScreenOverlayButtonPositions[key] = pos;
+        _saveCallback();
+    }
+
+    private void OnOverlayButtonOpacityPresetSelected(double opacity)
+    {
+        double clamped = Math.Clamp(opacity, 0.10, 1.0);
+        _data.WorkspaceSettings.ScreenOverlayButtonOpacity = clamped;
+        _isInitializing = true;
+        OverlayButtonOpacitySlider.Value = clamped;
+        _isInitializing = false;
+        OverlayButtonOpacityText.Text = $"{(int)Math.Round(clamped * 100)}%";
+        _overlayButtonManager.SetOpacity(clamped);
+        _saveCallback();
+    }
+
+    private void OnDeactivatePresetOverlayButton(string presetId)
+    {
+        var preset = _data.ZonePresets.FirstOrDefault(p =>
+            string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase));
+        if (preset == null) return;
+
+        preset.ShowOverlayButton = false;
+        RefreshOverlayButtons();
+        _saveCallback();
+    }
+
+    private void OnTogglePinPresetFromOverlay(string presetId)
+    {
+        SelectPresetById(presetId);
+        TogglePinActiveLayout();
+    }
+
+    private void OnDetectWindowsForPresetFromOverlay(string presetId)
+    {
+        var preset = _data.ZonePresets.FirstOrDefault(p =>
+            string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase));
+        if (preset == null) return;
+
+        _snapService.DetectWindowsInZones(true, preset.Zones);
+        RefreshOverlayButtons();
+    }
+
+    private void OnResetSingleButtonOverlayPosition(string presetId, string monitorDeviceName)
+    {
+        string key = WorkzoneOverlayButtonManager.MakePositionKey(presetId, monitorDeviceName);
+        _data.WorkspaceSettings.ScreenOverlayButtonPositions.Remove(key);
+        _data.WorkspaceSettings.ScreenOverlayButtonPositions.Remove(monitorDeviceName);
+        RefreshOverlayButtons();
+        _saveCallback();
+    }
+
     private void PresetsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
@@ -849,6 +1172,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         if (preset == null) return;
 
         _snapService.SetEditorPaused(true);
+        _overlayButtonManager.SetEditorPaused(true);
         _overlayManager.SetOverlayState(false, null);
 
         var mainWin = Window.GetWindow(this);
@@ -885,7 +1209,9 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
                 mainWin.Activate();
             }
             _snapService.SetEditorPaused(false);
+            _overlayButtonManager.SetEditorPaused(false);
             _snapService.RefreshOverlayVisibility();
+            RefreshOverlayButtons();
         }
     }
 
@@ -916,6 +1242,7 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         if (dlg.ShowDialog() == true)
         {
             preset.Name = dlg.Value;
+            RefreshOverlayButtons();
             _saveCallback();
         }
     }
@@ -947,6 +1274,13 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
             {
                 _data.WorkspaceSettings.PinnedPresetId = null;
             }
+            string posPrefix = preset.Id + "|";
+            var obsoletePosKeys = _data.WorkspaceSettings.ScreenOverlayButtonPositions.Keys
+                .Where(k => k.StartsWith(posPrefix, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var k in obsoletePosKeys)
+                _data.WorkspaceSettings.ScreenOverlayButtonPositions.Remove(k);
+
             _data.ZonePresets.Remove(preset);
             PresetsListBox.SelectedItem = _data.ZonePresets[0];
             ApplyActivePreset();
@@ -1012,15 +1346,23 @@ public partial class WorkspaceToolView : System.Windows.Controls.UserControl
         var preset = SelectedPreset;
         if (preset == null || preset.Zones.Count == 0) return;
 
-        _overlayManager.UpdateZones(preset.Zones, _data.WorkspaceSettings.OverlayOpacity);
-        _overlayManager.SetOverlayState(true, null, _selectedMonitor?.DeviceName);
+        StartOverlayPreview(preset.Zones, _selectedMonitor?.DeviceName, TimeSpan.FromSeconds(2.0));
+    }
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        timer.Tick += (_, _) =>
+    private void StartOverlayPreview(IReadOnlyList<ZoneRect> zones, string? onlyMonitorDeviceName, TimeSpan duration)
+    {
+        _previewTimer?.Stop();
+
+        _overlayManager.UpdateZones(zones, _data.WorkspaceSettings.OverlayOpacity);
+        _overlayManager.SetOverlayState(true, null, onlyMonitorDeviceName);
+        _overlayButtonManager?.EnsureAllTopMost();
+
+        _previewTimer = new DispatcherTimer { Interval = duration };
+        _previewTimer.Tick += (_, _) =>
         {
-            timer.Stop();
+            _previewTimer?.Stop();
             _snapService.RefreshOverlayVisibility();
         };
-        timer.Start();
+        _previewTimer.Start();
     }
 }

@@ -255,7 +255,7 @@ public static class DiscoveryService
         }
     }
 
-    private static string? FindSteamRoot()
+    public static string? FindSteamRoot()
     {
         try
         {
